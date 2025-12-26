@@ -1,0 +1,68 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+
+  <appSettings>
+    <add key="aspnet:UseTaskFriendlySynchronizationContext" value="true" />
+  </appSettings>
+  <system.web>
+    <compilation debug="true" />
+  </system.web>
+  <!-- When deploying the service library project, the content of the config file must be added to the host's 
+  app.config file. System.Configuration does not support config files for libraries. -->
+  <system.serviceModel>
+    <services>
+      <service name="Cache.CacheService1" behaviorConfiguration="RestBehavior">
+        <!-- SOAP endpoint (optional) -->
+        <endpoint address="" binding="basicHttpBinding" contract="Cache.ICacheService1">
+          <identity>
+            <dns value="localhost" />
+          </identity>
+        </endpoint>
+        <!-- JSON REST endpoint -->
+        <endpoint address="rest" binding="webHttpBinding" contract="Cache.ICacheService1" behaviorConfiguration="restJson" />
+        <!-- Metadata -->
+        <endpoint address="mex" binding="mexHttpBinding" contract="IMetadataExchange" />
+        <host>
+          <baseAddresses>
+            <!-- distinct base address for cache service -->
+            <add baseAddress="http://localhost:8734/Design_Time_Addresses/Cache/Service1/" />
+          </baseAddresses>
+        </host>
+      </service>
+    </services>
+    <bindings>
+      <webHttpBinding>
+        <binding name="defaultWebHttp" />
+      </webHttpBinding>
+    </bindings>
+    <behaviors>
+      <endpointBehaviors>
+        <behavior name="restJson">
+          <webHttp helpEnabled="true" defaultOutgoingResponseFormat="Json" automaticFormatSelectionEnabled="true" />
+        </behavior>
+      </endpointBehaviors>
+      <serviceBehaviors>
+        <behavior name="RestBehavior">
+          <serviceMetadata httpGetEnabled="True" httpsGetEnabled="True" />
+          <serviceDebug includeExceptionDetailInFaults="True" />
+        </behavior>
+      </serviceBehaviors>
+    </behaviors>
+  </system.serviceModel>
+
+  <runtime>
+
+    <assemblyBinding xmlns="urn:schemas-microsoft-com:asm.v1">
+
+      <dependentAssembly>
+
+        <assemblyIdentity name="System.Runtime.CompilerServices.Unsafe" publicKeyToken="b03f5f7f11d50a3a" culture="neutral" />
+
+        <bindingRedirect oldVersion="0.0.0.0-6.0.0.0" newVersion="6.0.0.0" />
+
+      </dependentAssembly>
+
+    </assemblyBinding>
+
+  </runtime>
+</configuration>

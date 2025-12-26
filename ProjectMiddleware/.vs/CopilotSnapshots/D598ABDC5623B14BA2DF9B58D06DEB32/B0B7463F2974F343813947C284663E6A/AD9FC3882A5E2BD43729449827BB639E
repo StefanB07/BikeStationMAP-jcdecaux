@@ -1,0 +1,76 @@
+﻿using System;
+using System.Collections.Concurrent;
+using System.Runtime.Caching;
+
+namespace Cache
+{
+    // Constrain T to class so the 'as T' cast is always valid.
+    // All your cache resource types (ContractsResource, StationsResource) are reference types.
+    public class GenericProxyCache<T> where T : class
+    {
+        private readonly ObjectCache _cache = MemoryCache.Default;
+        public DateTimeOffset dt_default = ObjectCache.InfiniteAbsoluteExpiration;
+
+        // Per-closed-generic static: isolated lock objects per <T>
+        private static readonly ConcurrentDictionary<string, object> _locks =
+            new ConcurrentDictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+
+        public T Get(string CacheItemName)
+        {
+            return GetInternal(CacheItemName, dt_default);
+        }
+
+        public T Get(string CacheItemName, double dt_seconds)
+        {
+            var dt = DateTimeOffset.Now.AddSeconds(dt_seconds);
+            return GetInternal(CacheItemName, dt);
+        }
+
+        public T Get(string CacheItemName, DateTimeOffset dt)
+        {
+            return GetInternal(CacheItemName, dt);
+        }
+
+        private T GetInternal(string key, DateTimeOffset expiration)
+        {
+            var existing = _cache.Get(key) as T;
+            if (existing != null) return existing;
+
+            var gate = _locks.GetOrAdd(key, _ => new object());
+            lock (gate)
+            {
+                existing = _cache.Get(key) as T;
+                if (existing != null) return existing;
+
+                var created = CreateInstance(key);
+                _cache.Set(key, created, new CacheItemPolicy { AbsoluteExpiration = expiration });
+                return created;
+            }
+        }
+
+        private static T CreateInstance(string key)
+        {
+            var t = typeof(T);
+            try
+            {
+                var ctorWithKey = t.GetConstructor(new[] { typeof(string) });
+                if (ctorWithKey != null)
+                {
+                    return (T)ctorWithKey.Invoke(new object[] { key });
+                }
+
+                var obj = Activator.CreateInstance(t);
+                var init = t.GetMethod("Initialize", new[] { typeof(string) });
+                if (init != null)
+                {
+                    init.Invoke(obj, new object[] { key });
+                }
+                return (T)obj;
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException("Failed to create cache item for key " + key + " of type " + t.FullName, ex);
+            }
+        }
+    }
+}

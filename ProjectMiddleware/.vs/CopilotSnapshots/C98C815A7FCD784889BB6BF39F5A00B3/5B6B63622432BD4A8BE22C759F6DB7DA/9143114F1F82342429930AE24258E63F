@@ -1,0 +1,70 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Device.Location;
+using System.Linq;
+using System.Runtime.Serialization;
+using System.ServiceModel;
+using System.Text;
+using System.Threading.Tasks;
+using classes;
+using System.Net.Http;
+using System.Text.Json;
+using System.Device.Location;
+using System.ServiceModel.Web;
+
+namespace ProjectMiddleware
+{
+    // NOTE: You can use the "Rename" command on the "Refactor" menu to change the interface name "IService1" in both code and config file together.
+    [ServiceContract]
+    public interface IService1
+    {
+        [OperationContract]
+        string GetData(int value);
+
+        [OperationContract]
+        CompositeType GetDataUsingDataContract(CompositeType composite);
+
+        // GET /Service1.svc/stations
+        [OperationContract]
+        [WebGet(UriTemplate = "stations", ResponseFormat = WebMessageFormat.Json, BodyStyle = WebMessageBodyStyle.Bare)]
+        Task<List<GeneralStation>> GetStations();
+
+        // HARDCODED LOCATION (in latitude and longitude)
+        // finding the closest station from the given location
+        // for test: 43.6044 , 1.4442 , toulouse
+        // GET /Service1.svc/closest?latitude=43.6044&longitude=1.4442&contract=toulouse
+        [OperationContract]
+        [WebGet(UriTemplate = "closest?latitude={latitude}&longitude={longitude}&contract={contract}", ResponseFormat = WebMessageFormat.Json, BodyStyle = WebMessageBodyStyle.Bare)]
+        Task<Station> ClosestStation(double latitude, double longitude, string contract);
+
+        //TODO
+        // find distance on foot (if it is worth it)
+
+        //[OperationContract]
+        //Task<string> FindClosestContract(double latitude, double longitude);
+        // will be fixed later - from the WebApi
+    }
+
+    // Use a data contract as illustrated in the sample below to add composite types to service operations.
+    // You can add XSD files into the project. After building the project, you can directly use the data types defined there, with the namespace "ProjectMiddleware.ContractType".
+    [DataContract]
+    public class CompositeType
+    {
+        bool boolValue = true;
+        string stringValue = "Hello ";
+
+        [DataMember]
+        public bool BoolValue
+        {
+            get { return boolValue; }
+            set { boolValue = value; }
+        }
+
+        [DataMember]
+        public string StringValue
+        {
+            get { return stringValue; }
+            set { stringValue = value; }
+        }
+    }
+}

@@ -1,0 +1,71 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Device.Location;
+using System.Linq;
+using System.Net.Http;
+using System.Runtime.Serialization;
+using System.ServiceModel;
+using System.ServiceModel.Web;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
+using classes;
+
+namespace ProjectMiddleware
+{
+    // to run the web server in powershell also RUN THIS BEFORE
+    //PS C:\Users\xXRazvanXx\Desktop\MiddleWare\ProjectMiddleware> py -m http.server 5500
+    // and this is the link http://localhost:5500/
+    [ServiceContract]
+    public interface IService1
+    {
+        [OperationContract]
+        string GetData(int value);
+
+        [OperationContract]
+        CompositeType GetDataUsingDataContract(CompositeType composite);
+
+        // GET /Service1.svc/stations
+        [OperationContract]
+        [WebGet(UriTemplate = "stations", ResponseFormat = WebMessageFormat.Json, BodyStyle = WebMessageBodyStyle.Bare)]
+        Task<List<GeneralStation>> GetStations();
+
+        // GET /Service1.svc/closest?latitude=43.6044&longitude=1.4442&contract=toulouse
+        [OperationContract]
+        [WebGet(UriTemplate = "closest?latitude={latitude}&longitude={longitude}&contract={contract}", ResponseFormat = WebMessageFormat.Json, BodyStyle = WebMessageBodyStyle.Bare)]
+        Task<Station> ClosestStation(double latitude, double longitude, string contract);
+
+        // GET /Service1.svc/distance?lat1=...&lng1=...&lat2=...&lng2=...
+        [OperationContract]
+        [WebGet(UriTemplate = "distance?lat1={lat1}&lng1={lng1}&lat2={lat2}&lng2={lng2}", ResponseFormat = WebMessageFormat.Json, BodyStyle = WebMessageBodyStyle.Bare)]
+        Task<double> DistanceMeters(double lat1, double lng1, double lat2, double lng2);
+
+        //TODO
+        // find distance on foot (if it is worth it)
+
+        //[OperationContract]
+        //Task<string> FindClosestContract(double latitude, double longitude);
+        // will be fixed later - from the WebApi
+    }
+
+    [DataContract]
+    public class CompositeType
+    {
+        bool boolValue = true;
+        string stringValue = "Hello ";
+
+        [DataMember]
+        public bool BoolValue
+        {
+            get { return boolValue; }
+            set { boolValue = value; }
+        }
+
+        [DataMember]
+        public string StringValue
+        {
+            get { return stringValue; }
+            set { stringValue = value; }
+        }
+    }
+}

@@ -1,0 +1,100 @@
+﻿using System;
+using System.ServiceModel;
+using System.ServiceModel.Description;
+using System.ServiceModel.Web;
+using ProjectMiddleware;
+using Cache;
+// using ActiveMqMock; // If you later expose a startup API here
+
+namespace StartupMain
+{
+    internal class Program
+    {
+        static void Main(string[] args)
+        {
+            // Single executable hosting both REST WCF services.
+            // Frontend expects:
+            //  http://localhost:8733/Design_Time_Addresses/ProjectMiddleware/Service1/rest
+            //  http://localhost:8733/Design_Time_Addresses/Cache/Service1/rest
+            // We create two ServiceHost instances with matching base addresses + "rest" endpoint.
+
+            var service1Base = new Uri("http://localhost:8733/Design_Time_Addresses/ProjectMiddleware/Service1/");
+            var cacheBase    = new Uri("http://localhost:8733/Design_Time_Addresses/Cache/Service1/");
+
+            ServiceHost middlewareHost = null;
+            ServiceHost cacheHost = null;
+
+            try
+            {
+                middlewareHost = new ServiceHost(typeof(Service1), service1Base);
+                cacheHost = new ServiceHost(typeof(CacheService1), cacheBase);
+
+                // Web (REST/JSON) endpoints
+                var webBinding = new WebHttpBinding();
+
+                var mwEndpoint = middlewareHost.AddServiceEndpoint(typeof(IService1), webBinding, "rest");
+                mwEndpoint.Behaviors.Add(new WebHttpBehavior
+                {
+                    DefaultOutgoingResponseFormat = WebMessageFormat.Json,
+                    DefaultBodyStyle = WebMessageBodyStyle.Bare,
+                    HelpEnabled = false
+                });
+
+                var cacheEndpoint = cacheHost.AddServiceEndpoint(typeof(ICacheService1), webBinding, "rest");
+                cacheEndpoint.Behaviors.Add(new WebHttpBehavior
+                {
+                    DefaultOutgoingResponseFormat = WebMessageFormat.Json,
+                    DefaultBodyStyle = WebMessageBodyStyle.Bare,
+                    HelpEnabled = false
+                });
+
+                // Optional: enable metadata (not strictly needed for WebHttp but can help tooling)
+                var smb1 = new ServiceMetadataBehavior { HttpGetEnabled = true };
+                if (!middlewareHost.Description.Behaviors.Contains(smb1))
+                    middlewareHost.Description.Behaviors.Add(smb1);
+                var smb2 = new ServiceMetadataBehavior { HttpGetEnabled = true };
+                if (!cacheHost.Description.Behaviors.Contains(smb2))
+                    cacheHost.Description.Behaviors.Add(smb2);
+
+                // Open both
+                middlewareHost.Open();
+                cacheHost.Open();
+
+                Console.WriteLine("[OK] Middleware service running at: " + service1Base + "rest");
+                Console.WriteLine("[OK] Cache service running at: " + cacheBase + "rest");
+
+                // If ActiveMqMock exposes a static starter, invoke here.
+                // ActiveMqMockStarter.Start(); // Example placeholder.
+                Console.WriteLine("Press <Enter> to stop all hosts...");
+                Console.ReadLine();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("[FATAL] Host startup failed: " + ex);
+                Console.WriteLine("Press <Enter> to exit.");
+                Console.ReadLine();
+            }
+            finally
+            {
+                SafeClose(middlewareHost);
+                SafeClose(cacheHost);
+            }
+        }
+
+        private static void SafeClose(ServiceHost host)
+        {
+            if (host == null) return;
+            try
+            {
+                if (host.State == CommunicationState.Opened)
+                    host.Close();
+                else
+                    host.Abort();
+            }
+            catch
+            {
+                try { host.Abort(); } catch { }
+            }
+        }
+    }
+}

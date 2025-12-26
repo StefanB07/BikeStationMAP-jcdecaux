@@ -1,0 +1,81 @@
+﻿<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Stations UI</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet-geosearch@3.10.0/dist/geosearch.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <h1>Stations</h1>
+  <button id="btnStations">Load Stations</button>
+  <table>
+    <thead><tr><th>Name</th><th>Commercial</th><th>Country</th><th>Cities</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+  <h2>Pick Start Location</h2>
+  <div id="map"></div>
+  <div class="legend"><span class="walk">Walk</span><span class="bike">Bike</span><span class="alt">Direct Walk</span></div>
+
+  <h2>Closest Station (Origin)</h2>
+  <form id="closestForm">
+    <div class="row">
+      <label>Latitude <input id="latInput" name="latitude" type="number" step="any" value="43.6044" required></label>
+      <label>Longitude <input id="lngInput" name="longitude" type="number" step="any" value="1.4442" required></label>
+      <label>Contract <input id="contractInput" name="contract" type="text" value="toulouse"></label>
+      <button type="button" id="btnLocate">Use my location</button>
+      <button type="submit">Find</button>
+    </div>
+  </form>
+  <pre id="closestOut"></pre>
+
+  <div class="section"></div>
+
+  <h2>Closest Station (Destination)</h2>
+  <form id="closestFormDest">
+    <div class="row">
+      <label>Latitude <input id="destLatInput" name="latitude" type="number" step="any" value="43.6100" required></label>
+      <label>Longitude <input id="destLngInput" name="longitude" type="number" step="any" value="1.4300" required></label>
+      <label>Contract <input id="destContractInput" name="contract" type="text" value="toulouse"></label>
+      <button type="button" id="btnLocateDest">Use my location (dest)</button>
+      <button type="submit">Find</button>
+    </div>
+  </form>
+  <pre id="closestOutDest"></pre>
+
+  <div class="row">
+    <button id="btnFindBoth" type="button">Find both closest stations</button>
+  </div>
+
+  <div class="section"></div>
+
+  <h2>Compare Travel Time (OpenRouteService)</h2>
+  <div class="row">
+    <label>OpenRouteService API Key <input id="orsKeyInput" type="text" placeholder="paste your ORS key" size="48"></label>
+    <button id="btnCompareTimes" type="button">Compare walking vs bike</button>
+  </div>
+  <pre id="routeSummary"></pre>
+
+  <!-- Notifications Panel -->
+  <div class="section"></div>
+  <h2>Live Notifications</h2>
+  <div id="notifyPanel">
+    <div class="row">
+      <label><input type="checkbox" class="topicChk" value="meteo.alerts" checked> Meteo Alerts</label>
+      <label><input type="checkbox" class="topicChk" value="pollution.air" checked> Air Quality</label>
+      <button type="button" id="btnConnectNotif">Connect</button>
+      <button type="button" id="btnDisconnectNotif" disabled>Disconnect</button>
+      <button type="button" id="btnClearNotif">Clear</button>
+    </div>
+    <div id="notifStatus" style="margin:6px 0;font-size:12px;color:#555;">Not connected</div>
+    <ul id="notifEvents" style="list-style:none;padding-left:0;margin:0;max-height:260px;overflow-y:auto;"></ul>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet-geosearch@3.10.0/dist/geosearch.umd.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@7.0.0/bundles/stomp.umd.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

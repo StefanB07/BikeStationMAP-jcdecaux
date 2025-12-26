@@ -1,0 +1,19 @@
+[
+  {
+    "Name": "New Profile",
+    "Projects": [
+      {
+        "Path": "ProjectMiddleware.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "..\\Cache\\Cache.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "..\\ActiveMqMock\\ActiveMqMock.csproj",
+        "Action": "Start"
+      }
+    ]
+  }
+]

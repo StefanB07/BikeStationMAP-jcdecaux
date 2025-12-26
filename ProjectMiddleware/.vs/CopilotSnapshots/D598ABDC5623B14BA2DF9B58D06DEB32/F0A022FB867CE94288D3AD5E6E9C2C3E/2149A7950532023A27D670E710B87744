@@ -1,0 +1,51 @@
+﻿using System;
+using System.Collections.Generic;
+using System.ServiceModel;
+using System.ServiceModel.Web;
+using System.Threading.Tasks;
+using Cache.Models;
+
+namespace Cache
+{
+    [ServiceBehavior(InstanceContextMode = InstanceContextMode.PerCall, ConcurrencyMode = ConcurrencyMode.Multiple)]
+    public class CacheService1 : ICacheService1
+    {
+        private static readonly GenericProxyCache<ContractsResource> _contractsCache = new GenericProxyCache<ContractsResource>();
+        private static readonly GenericProxyCache<StationsResource> _stationsCache = new GenericProxyCache<StationsResource>();
+
+        private const double ContractsTtlSeconds = 600; // 10 minutes
+        private const double StationsTtlSeconds = 30;   // 30 seconds
+
+        public async Task<List<GeneralStation>> GetContracts()
+        {
+            AddCors();
+            var resource = _contractsCache.Get("contracts", ContractsTtlSeconds);
+            await Task.Yield(); // keep async signature
+            return resource?.Items ?? new List<GeneralStation>();
+        }
+
+        public async Task<List<Station>> GetStations(string contract)
+        {
+            AddCors();
+            var key = (contract ?? string.Empty).Trim();
+            if (key.Length == 0)
+            {
+                await Task.Yield();
+                return new List<Station>();
+            }
+
+            var resource = _stationsCache.Get(key, StationsTtlSeconds);
+            await Task.Yield();
+            return resource?.Items ?? new List<Station>();
+        }
+
+        private static void AddCors()
+        {
+            var ctx = WebOperationContext.Current;
+            if (ctx != null)
+            {
+                ctx.OutgoingResponse.Headers.Add("Access-Control-Allow-Origin", "*");
+            }
+        }
+    }
+}

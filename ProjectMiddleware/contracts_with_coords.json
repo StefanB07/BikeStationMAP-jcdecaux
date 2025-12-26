@@ -1,0 +1,132 @@
+[
+  {
+    "Name": "rouen",
+    "Latitude": 49.440459099999998,
+    "Longitude": 1.0939658000000001
+  },
+  {
+    "Name": "toulouse",
+    "Latitude": 43.604463799999998,
+    "Longitude": 1.4442432999999999
+  },
+  {
+    "Name": "luxembourg",
+    "Latitude": 49.815868299999998,
+    "Longitude": 6.1296751
+  },
+  {
+    "Name": "dublin",
+    "Latitude": 53.349379499999998,
+    "Longitude": -6.2605592999999997
+  },
+  {
+    "Name": "valence",
+    "Latitude": 39.469706500000001,
+    "Longitude": -0.37633529999999998
+  },
+  {
+    "Name": "stockholm",
+    "Latitude": 59.325117200000001,
+    "Longitude": 18.0710935
+  },
+  {
+    "Name": "santander",
+    "Latitude": 43.461893199999999,
+    "Longitude": -3.8100255000000001
+  },
+  {
+    "Name": "lund",
+    "Latitude": 55.702929599999997,
+    "Longitude": 13.192944900000001
+  },
+  {
+    "Name": "maribor",
+    "Latitude": 46.557643900000002,
+    "Longitude": 15.6455854
+  },
+  {
+    "Name": "bruxelles",
+    "Latitude": 50.839098300000003,
+    "Longitude": 4.3296526000000002
+  },
+  {
+    "Name": "lyon",
+    "Latitude": 45.796995199999998,
+    "Longitude": 4.8423303999999998
+  },
+  {
+    "Name": "amiens",
+    "Latitude": 49.894170799999998,
+    "Longitude": 2.2956951000000001
+  },
+  {
+    "Name": "mulhouse",
+    "Latitude": 47.746723299999999,
+    "Longitude": 7.3389936999999996
+  },
+  {
+    "Name": "lillestrom",
+    "Latitude": 59.915539500000001,
+    "Longitude": 11.2170354
+  },
+  {
+    "Name": "ljubljana",
+    "Latitude": 46.050026799999998,
+    "Longitude": 14.5069289
+  },
+  {
+    "Name": "seville",
+    "Latitude": 37.388630300000003,
+    "Longitude": -5.9953402999999996
+  },
+  {
+    "Name": "namur",
+    "Latitude": 50.466528400000001,
+    "Longitude": 4.8661892
+  },
+  {
+    "Name": "nancy",
+    "Latitude": 48.693722299999997,
+    "Longitude": 6.1834097000000003
+  },
+  {
+    "Name": "creteil",
+    "Latitude": 48.777148599999997,
+    "Longitude": 2.4530731000000001
+  },
+  {
+    "Name": "cergy-pontoise",
+    "Latitude": 49.0527528,
+    "Longitude": 2.0388736000000001
+  },
+  {
+    "Name": "vilnius",
+    "Latitude": 54.6870458,
+    "Longitude": 25.2829111
+  },
+  {
+    "Name": "toyama",
+    "Latitude": 36.646801500000002,
+    "Longitude": 137.2183531
+  },
+  {
+    "Name": "marseille",
+    "Latitude": 43.296174299999997,
+    "Longitude": 5.3699525000000001
+  },
+  {
+    "Name": "nantes",
+    "Latitude": 47.218637100000002,
+    "Longitude": -1.5541362000000001
+  },
+  {
+    "Name": "brisbane",
+    "Latitude": -27.468962300000001,
+    "Longitude": 153.02350089999999
+  },
+  {
+    "Name": "besancon",
+    "Latitude": 47.238022200000003,
+    "Longitude": 6.0243621999999997
+  }
+]

@@ -1,0 +1,74 @@
+﻿<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Stations UI</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; }
+    table { border-collapse: collapse; margin-top: 8px; }
+    th, td { border: 1px solid #ccc; padding: 6px 10px; }
+    input { margin: 4px 8px 4px 0; }
+  </style>
+</head>
+<body>
+  <h1>Stations</h1>
+  <button id="btnStations">Load Stations</button>
+  <table>
+    <thead><tr><th>Name</th><th>Commercial</th><th>Country</th><th>Cities</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+  <h2>Closest Station</h2>
+  <form id="closestForm">
+    <label>Latitude <input name="latitude" type="number" step="any" value="43.6044" required></label>
+    <label>Longitude <input name="longitude" type="number" step="any" value="1.4442" required></label>
+    <label>Contract <input name="contract" type="text" value="toulouse"></label>
+    <button type="submit">Find</button>
+  </form>
+
+  <pre id="closestOut"></pre>
+
+  <script>
+    // For WCF Service Library hosted by WCF Test Host, base address is in App.config.
+    // Default from this repo's App.config:
+    const base = 'http://localhost:8733/Design_Time_Addresses/ProjectMiddleware/Service1/rest';
+
+    document.getElementById('btnStations').addEventListener('click', async () => {
+      try {
+        const res = await fetch(`${base}/stations`, { headers: { 'Accept': 'application/json' } });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        const rows = document.getElementById('rows');
+        rows.innerHTML = '';
+        (data || []).forEach(s => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td>${s.name||''}</td>
+                          <td>${s.commercial_name||''}</td>
+                          <td>${s.country_code||''}</td>
+                          <td>${(s.cities||[]).join(', ')}</td>`;
+          rows.appendChild(tr);
+        });
+      } catch (e) {
+        alert('Failed to load stations: ' + e.message);
+      }
+    });
+
+    document.getElementById('closestForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const latitude = fd.get('latitude');
+      const longitude = fd.get('longitude');
+      const contract = encodeURIComponent(fd.get('contract') || '');
+      try {
+        const res = await fetch(`${base}/closest?latitude=${latitude}&longitude=${longitude}&contract=${contract}`, {
+          headers: { 'Accept': 'application/json' }
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        document.getElementById('closestOut').textContent = JSON.stringify(await res.json(), null, 2);
+      } catch (e2) {
+        alert('Failed to find closest: ' + e2.message);
+      }
+    });
+  </script>
+</body>
+</html>

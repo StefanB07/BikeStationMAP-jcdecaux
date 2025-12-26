@@ -1,0 +1,17 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Change OutputType to Library so it can be referenced -->
+    <OutputType>Library</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <AssemblyName>ActiveMqMock</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Add System.Text.Json for .NET Framework compatibility -->
+    <PackageReference Include="System.Text.Json" Version="8.0.4" />
+    <PackageReference Include="Apache.NMS.Stomp.NetStd" Version="1.5.4.3218" />
+  </ItemGroup>
+
+</Project>

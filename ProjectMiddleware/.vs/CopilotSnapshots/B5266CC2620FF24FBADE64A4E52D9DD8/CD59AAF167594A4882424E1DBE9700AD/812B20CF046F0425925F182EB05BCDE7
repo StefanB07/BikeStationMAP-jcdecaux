@@ -1,0 +1,54 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Net.Http;
+using System.Text.Json;
+using Cache.Models;
+
+namespace Cache
+{
+    internal static class HttpFetch
+    {
+        private static readonly HttpClient _client = new HttpClient();
+
+        public static string GetString(string url)
+        {
+            var resp = _client.GetAsync(url).ConfigureAwait(false).GetAwaiter().GetResult();
+            resp.EnsureSuccessStatusCode();
+            return resp.Content.ReadAsStringAsync().ConfigureAwait(false).GetAwaiter().GetResult();
+        }
+    }
+
+    public class ContractsResource
+    {
+        private const string ApiKey = "46173981d4cf9bffe9830f0ce8eec56af84b4d20";
+        public List<GeneralStation> Items { get; }
+
+        // key is "contracts"
+        public ContractsResource(string key)
+        {
+            var url = $"https://api.jcdecaux.com/vls/v1/contracts?apiKey={ApiKey}";
+            var json = HttpFetch.GetString(url);
+            Items = JsonSerializer.Deserialize<List<GeneralStation>>(json);
+        }
+    }
+
+    public class StationsResource
+    {
+        private const string ApiKey = "46173981d4cf9bffe9830f0ce8eec56af84b4d20";
+        public List<Station> Items { get; }
+
+        // key is the contract name
+        public StationsResource(string contract)
+        {
+            if (string.IsNullOrWhiteSpace(contract))
+            {
+                Items = new List<Station>();
+                return;
+            }
+
+            var url = $"https://api.jcdecaux.com/vls/v1/stations?contract={Uri.EscapeDataString(contract)}&apiKey={ApiKey}";
+            var json = HttpFetch.GetString(url);
+            Items = JsonSerializer.Deserialize<List<Station>>(json);
+        }
+    }
+}

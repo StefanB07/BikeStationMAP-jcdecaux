@@ -1,0 +1,126 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.Serialization;
+using System.ServiceModel;
+using System.Text;
+using classes;
+using System.Net.Http;
+using System.Threading.Tasks;
+using System.Text.Json;
+using System.Device.Location;
+using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Web.Hosting;
+using System.IO;
+using System.ServiceModel.Web;
+
+namespace ProjectMiddleware
+{
+    // NOTE: You can use the "Rename" command on the "Refactor" menu to change the class name "Service1" in both code and config file together.
+    public class Service1 : IService1
+    {
+        private readonly HttpClient client = new HttpClient();
+        // Cache service now hosted on the same port (8733) with its own path prefix
+        private static readonly string CacheBase = "http://localhost:8733/Design_Time_Addresses/Cache/Service1/rest";
+
+        public string GetData(int value)
+        {
+            return string.Format("You entered: {0}", value);
+        }
+
+        public CompositeType GetDataUsingDataContract(CompositeType composite)
+        {
+            if (composite == null)
+            {
+                throw new ArgumentNullException("composite");
+            }
+            if (composite.BoolValue)
+            {
+                composite.StringValue += "Suffix";
+            }
+            return composite;
+        }
+
+        public async Task<List<GeneralStation>> GetStations()
+        {
+            var ctx = WebOperationContext.Current;
+            if (ctx != null)
+            {
+                ctx.OutgoingResponse.Headers.Add("Access-Control-Allow-Origin", "*");
+            }
+
+            var url = CacheBase + "/contracts";
+            using (HttpResponseMessage response = await client.GetAsync(url))
+            {
+                response.EnsureSuccessStatusCode();
+                string responseBody = await response.Content.ReadAsStringAsync();
+                List<GeneralStation> general_list = JsonSerializer.Deserialize<List<GeneralStation>>(responseBody);
+                return general_list ?? new List<GeneralStation>();
+            }
+        }
+
+        public async Task<Station> ClosestStation(double latitude, double longitude, string contract)
+        {
+            var ctx = WebOperationContext.Current;
+            if (ctx != null)
+            {
+                ctx.OutgoingResponse.Headers.Add("Access-Control-Allow-Origin", "*");
+            }
+
+            var myLocation = new GeoCoordinate(latitude, longitude);
+            var url = CacheBase + "/stations?contract=" + Uri.EscapeDataString(contract ?? string.Empty);
+
+            using (HttpResponseMessage response = await client.GetAsync(url))
+            {
+                response.EnsureSuccessStatusCode();
+                string stationsBody = await response.Content.ReadAsStringAsync();
+                List<Station> stationsList = JsonSerializer.Deserialize<List<Station>>(stationsBody) ?? new List<Station>();
+
+                Station closestStation = null;
+                double minDistance = double.MaxValue;
+
+                foreach (var station in stationsList)
+                {
+                    if (station.available_bikes > 0 && string.Equals(station.status, "OPEN", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var currentStationCoord = new GeoCoordinate(station.position.lat, station.position.lng);
+                        double distance = myLocation.GetDistanceTo(currentStationCoord);
+                        if (distance < minDistance)
+                        {
+                            minDistance = distance;
+                            closestStation = station;
+                        }
+                    }
+                }
+                return closestStation;
+            }
+        }
+
+        public async Task<string> FindClosestContract(double latitude, double longitude)
+        {
+            string filePath = HostingEnvironment.MapPath("~/contracts_with_coords.json");
+            if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+            {
+                return null;
+            }
+            string jsonContent = File.ReadAllText(filePath);
+            await Task.Yield();
+            List<EnrichedContract> contracts = JsonSerializer.Deserialize<List<EnrichedContract>>(jsonContent);
+            var userLocation = new GeoCoordinate(latitude, longitude);
+            string closestContractName = null;
+            double minDistance = double.MaxValue;
+            foreach (var contract in contracts)
+            {
+                var contractLocation = new GeoCoordinate(contract.Latitude, contract.Longitude);
+                double distance = userLocation.GetDistanceTo(contractLocation);
+                if (distance < minDistance)
+                {
+                    minDistance = distance;
+                    closestContractName = contract.Name;
+                }
+            }
+            return closestContractName;
+        }
+    }
+}

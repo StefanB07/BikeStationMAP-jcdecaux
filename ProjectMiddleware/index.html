@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Biking Itinerary Planner</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    .auto-wrap{position:relative;} .auto-list{position:absolute;left:0;right:0;top:100%;z-index:40;background:#fff;border:1px solid var(--border);border-radius:6px;box-shadow:var(--shadow);max-height:220px;overflow:auto;margin-top:4px;padding:4px;} .auto-item{padding:6px 8px;font-size:12px;border-radius:4px;cursor:pointer;line-height:1.25;display:flex;flex-direction:column;gap:2px;} .auto-item:hover{background:#f0f4fa;} .search-bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:12px;} .segment-legend{display:flex;gap:10px;font-size:12px;margin-top:8px;flex-wrap:wrap;} .seg-dot{width:12px;height:12px;border-radius:50%;display:inline-block;} .seg-walk{background:#2e7d32;}.seg-bike{background:#1565c0;}.seg-base{background:#6b7280;}
+  </style>
+</head>
+<body>
+<div id="app">
+  <h1>Biking Itinerary Planner</h1>
+  <div id="msg"></div>
+
+  <!-- Top interactive grid: map + summary + notifications -->
+  <div class="top-grid">
+    <div class="map-col">
+      <div class="panel compact">
+        <div class="row small-gap controls-row">
+          <label class="pill"><input type="radio" name="activePoint" value="origin" checked> Origin</label>
+          <label class="pill"><input type="radio" name="activePoint" value="dest"> Destination</label>
+          <button id="btnLocate" type="button" class="secondary">Locate Origin</button>
+          <button id="btnLocateDest" type="button" class="secondary">Locate Dest</button>
+          <button id="btnClearPoints" type="button" class="secondary">Clear</button>
+          <div class="flex-grow"></div>
+          <button id="btnCompareTimes" type="button" class="primary-big">Compare</button>
+        </div>
+        <div class="search-bar">
+          <div class="col auto-wrap">
+            <input id="originQuery" type="text" placeholder="Origin address / city" autocomplete="off" />
+            <div id="originAuto" class="auto-list" style="display:none"></div>
+          </div>
+          <div class="col auto-wrap">
+            <input id="destQuery" type="text" placeholder="Destination address / city" autocomplete="off" />
+            <div id="destAuto" class="auto-list" style="display:none"></div>
+          </div>
+        </div>
+        <div class="segment-legend">
+          <span><span class="seg-dot seg-base"></span> Baseline walk</span>
+          <span><span class="seg-dot seg-walk"></span> Walk segment</span>
+          <span><span class="seg-dot seg-bike"></span> Bike segment</span>
+        </div>
+        <div id="map"></div>
+      </div>
+    </div>
+    <div class="side-stack">
+      <div class="panel highlight-card" id="summaryCard">
+        <h2>Route Summary</h2>
+        <pre id="routeSummary"></pre>
+      </div>
+      <div class="panel highlight-card" id="notifCard">
+        <h2>Live Notifications</h2>
+        <div class="row small-gap">
+          <label class="chip"><input type="checkbox" class="topicChk" value="meteo.alerts" checked> Meteo</label>
+          <label class="chip"><input type="checkbox" class="topicChk" value="pollution.air" checked> Air</label>
+        </div>
+        <div class="row small-gap">
+          <button id="btnConnectNotif" type="button" class="secondary">Connect</button>
+          <button id="btnDisconnectNotif" type="button" class="secondary" disabled>Disconnect</button>
+          <button id="btnClearNotif" type="button" class="secondary">Clear</button>
+          <div class="flex-grow"></div>
+          <span id="notifStatus" class="muted" style="font-size:12px;">Not connected</span>
+        </div>
+        <ul id="notifEvents" class="notif-list"></ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Utility section below fold -->
+  <div class="utility-grid">
+    <div class="panel">
+      <h2>Stations & Contracts (utility)</h2>
+      <p class="muted">Optional helpers for nearest stations and available contracts.</p>
+      <form id="closestForm" class="row stretch">
+        <label>Origin Lat<input id="latInput" type="number" step="any" value="43.6044" required></label>
+        <label>Origin Lng<input id="lngInput" type="number" step="any" value="1.4442" required></label>
+        <label>Origin Contract<input id="contractInput" type="text" placeholder="auto" readonly></label>
+        <button type="submit" class="secondary">Find Pickup</button>
+      </form>
+      <pre id="closestOut"></pre>
+      <form id="closestFormDest" class="row stretch" style="margin-top:14px;">
+        <label>Dest Lat<input id="destLatInput" type="number" step="any" value="43.6100" required></label>
+        <label>Dest Lng<input id="destLngInput" type="number" step="any" value="1.4300" required></label>
+        <label>Dest Contract<input id="destContractInput" type="text" placeholder="auto" readonly></label>
+        <button type="submit" class="secondary">Find Dropoff</button>
+      </form>
+      <div class="row" style="margin-top:8px"><button id="btnFindBoth" type="button" class="secondary">Find Both</button><button id="btnStations" type="button" class="secondary">Load Contracts</button></div>
+      <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Name</th><th>Commercial</th><th>Country</th><th>Cities</th></tr></thead><tbody id="rows"></tbody></table></div>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@7.0.0/bundles/stomp.umd.min.js"></script>
+<script src="app.js"></script>
+<script>
+function attachAutocomplete(inputId,listId, onSelect){ const inp=document.getElementById(inputId); const box=document.getElementById(listId); let controller=null; let last=''; inp.addEventListener('input', async ()=>{ const q=inp.value.trim(); if(q.length<3){ box.style.display='none'; box.innerHTML=''; return; } if(q===last) return; last=q; if(controller) controller.abort(); controller=new AbortController(); try{ const url=`https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}&limit=8`; const r=await fetch(url,{headers:{'Accept':'application/json','User-Agent':'BikePlanner/1.0'},signal:controller.signal}); if(!r.ok) throw 0; const data=await r.json(); box.innerHTML=''; data.forEach(item=>{ const div=document.createElement('div'); div.className='auto-item'; div.innerHTML=`<span>${item.display_name}</span>`; div.addEventListener('click',()=>{ inp.value=item.display_name; box.style.display='none'; onSelect(parseFloat(item.lat),parseFloat(item.lon)); }); box.appendChild(div); }); box.style.display=data.length? 'block':'none'; }catch{ box.style.display='none'; } }); document.addEventListener('click',e=>{ if(!box.contains(e.target) && e.target!==inp){ box.style.display='none'; } }); }
+attachAutocomplete('originQuery','originAuto', (lat,lng)=>{ window.setOriginFromAuto && window.setOriginFromAuto(lat,lng); });
+attachAutocomplete('destQuery','destAuto', (lat,lng)=>{ window.setDestFromAuto && window.setDestFromAuto(lat,lng); });
+</script>
+</body>
+</html>

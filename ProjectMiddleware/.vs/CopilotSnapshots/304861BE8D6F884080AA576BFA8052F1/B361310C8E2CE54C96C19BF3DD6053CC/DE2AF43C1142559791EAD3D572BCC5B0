@@ -1,0 +1,90 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Device.Location;
+using System.IO;
+using System.Net.Http;
+using System.ServiceModel.Web;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
+using System.Web.Hosting;
+using classes;
+
+namespace ProjectMiddleware
+{
+    public class Service1 : IService1
+    {
+        private readonly HttpClient client = new HttpClient();
+        private static readonly string CacheBase = "http://localhost:8733/Design_Time_Addresses/Cache/Service1/rest";
+        // Fixed ORS API key (base64 form provided by user)
+        private const string ORS_API_KEY = "eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjQ4MTI2YWE0ODU1ZTRhY2U5MjAzZDhhNmNmOWEzNGEyIiwiaCI6Im11cm11cjY0In0=";
+
+        private void AddCors(string methods)
+        {
+            var ctx = WebOperationContext.Current;
+            if (ctx == null) return;
+            ctx.OutgoingResponse.Headers.Add("Access-Control-Allow-Origin", "*");
+            ctx.OutgoingResponse.Headers.Add("Access-Control-Allow-Methods", methods);
+            ctx.OutgoingResponse.Headers.Add("Access-Control-Allow-Headers", "Content-Type, Accept, Authorization");
+        }
+        public void RouteOptions(){ AddCors("POST, OPTIONS"); }
+        public string GetData(int value){ AddCors("GET, POST, OPTIONS"); return $"You entered: {value}"; }
+        public CompositeType GetDataUsingDataContract(CompositeType composite){ AddCors("GET, POST, OPTIONS"); if (composite==null) throw new ArgumentNullException(nameof(composite)); if (composite.BoolValue) composite.StringValue += "Suffix"; return composite; }
+        public async Task<List<GeneralStation>> GetStations(){ AddCors("GET, POST, OPTIONS"); var url=CacheBase+"/contracts"; try{ using(var r=await client.GetAsync(url)){ if(!r.IsSuccessStatusCode) return new List<GeneralStation>(); var b=await r.Content.ReadAsStringAsync(); return JsonSerializer.Deserialize<List<GeneralStation>>(b)??new List<GeneralStation>(); } }catch{ return new List<GeneralStation>(); } }
+
+        public async Task<Station> ClosestStation(double latitude,double longitude,string contract){ AddCors("GET, POST, OPTIONS"); if (WebOperationContext.Current.IncomingRequest.Method=="OPTIONS") return null; var myLocation=new GeoCoordinate(latitude,longitude); List<string> cergyList=new List<string>{"cergy","courdimanche","eragny-sur-Oise","neuville-sur-oise","pontoise","saint-ouen-l'aumone","vauréal"}; List<string> lyonList=new List<string>{"caluire-et-cuire","lyon","vaulx-en-velin","villeurbanne"}; List<string> bruxellesList=new List<string>{"anderlecht","berchem-sainte-agathe","bruxelles","etterbeek","forest","ganshoren","ixelles","jette","koekelberg","molenbeek-saint-jean","saint-gilles","saint-josse-ten-noode","schaerbeek","uccle","woluwe-saint-lambert","woluwe-saint-pierre"}; if(cergyList.Contains(contract)) contract="cergy-pontoise"; if(lyonList.Contains(contract)) contract="lyon"; if(bruxellesList.Contains(contract)) contract="bruxelles"; var url=CacheBase+"/stations?contract="+Uri.EscapeDataString(contract??string.Empty); try{ using(var resp=await client.GetAsync(url)){ if(!resp.IsSuccessStatusCode) return null; var body=await resp.Content.ReadAsStringAsync(); var stations=JsonSerializer.Deserialize<List<Station>>(body)??new List<Station>(); Station closest=null; double min=double.MaxValue; foreach(var s in stations){ if(s.available_bikes>0 && string.Equals(s.status,"OPEN",StringComparison.OrdinalIgnoreCase)){ var d=myLocation.GetDistanceTo(new GeoCoordinate(s.position.lat,s.position.lng)); if(d<min){ min=d; closest=s; } } } return closest; } }catch{ return null; } }
+        public async Task<Station> ClosestPickup(double latitude,double longitude,string contract){ AddCors("GET, POST, OPTIONS"); if(WebOperationContext.Current.IncomingRequest.Method=="OPTIONS") return null; List<string> cergyList=new List<string>{"cergy","courdimanche","eragny-sur-Oise","neuville-sur-oise","pontoise","saint-ouen-l'aumone","vauréal"}; List<string> lyonList=new List<string>{"caluire-et-cuire","lyon","vaulx-en-velin","villeurbanne"}; List<string> bruxellesList=new List<string>{"anderlecht","berchem-sainte-agathe","bruxelles","etterbeek","forest","ganshoren","ixelles","jette","koekelberg","molenbeek-saint-jean","saint-gilles","saint-josse-ten-noode","schaerbeek","uccle","woluwe-saint-lambert","woluwe-saint-pierre"}; if(cergyList.Contains(contract)) contract="cergy-pontoise"; if(lyonList.Contains(contract)) contract="lyon"; if(bruxellesList.Contains(contract)) contract="bruxelles"; var myLocation=new GeoCoordinate(latitude,longitude); var url=CacheBase+"/stations?contract="+Uri.EscapeDataString(contract??string.Empty); try{ using(var resp=await client.GetAsync(url)){ if(!resp.IsSuccessStatusCode) return null; var body=await resp.Content.ReadAsStringAsync(); var stations=JsonSerializer.Deserialize<List<Station>>(body)??new List<Station>(); Station closest=null; double min=double.MaxValue; foreach(var s in stations){ if(s.available_bikes>0 && string.Equals(s.status,"OPEN",StringComparison.OrdinalIgnoreCase)){ var d=myLocation.GetDistanceTo(new GeoCoordinate(s.position.lat,s.position.lng)); if(d<min){ min=d; closest=s; } } } return closest; } }catch{ return null; } }
+        public async Task<Station> ClosestDropoff(double latitude,double longitude,string contract){ AddCors("GET, POST, OPTIONS"); if(WebOperationContext.Current.IncomingRequest.Method=="OPTIONS") return null; List<string> cergyList=new List<string>{"cergy","courdimanche","eragny-sur-Oise","neuville-sur-oise","pontoise","saint-ouen-l'aumone","vauréal"}; List<string> lyonList=new List<string>{"caluire-et-cuire","lyon","vaulx-en-velin","villeurbanne"}; List<string> bruxellesList=new List<string>{"anderlecht","berchem-sainte-agathe","bruxelles","etterbeek","forest","ganshoren","ixelles","jette","koekelberg","molenbeek-saint-jean","saint-gilles","saint-josse-ten-noode","schaerbeek","uccle","woluwe-saint-lambert","woluwe-saint-pierre"}; if(cergyList.Contains(contract)) contract="cergy-pontoise"; if(lyonList.Contains(contract)) contract="lyon"; if(bruxellesList.Contains(contract)) contract="bruxelles"; var myLocation=new GeoCoordinate(latitude,longitude); var url=CacheBase+"/stations?contract="+Uri.EscapeDataString(contract??string.Empty); try{ using(var resp=await client.GetAsync(url)){ if(!resp.IsSuccessStatusCode) return null; var body=await resp.Content.ReadAsStringAsync(); var stations=JsonSerializer.Deserialize<List<Station>>(body)??new List<Station>(); Station closest=null; double min=double.MaxValue; foreach(var s in stations){ if(s.available_bike_stands>0 && string.Equals(s.status,"OPEN",StringComparison.OrdinalIgnoreCase)){ var d=myLocation.GetDistanceTo(new GeoCoordinate(s.position.lat,s.position.lng)); if(d<min){ min=d; closest=s; } } } return closest; } }catch{ return null; } }
+
+        private static double Haversine(double lat1,double lon1,double lat2,double lon2){ const double R=6371000; double toRad(double d)=>d*Math.PI/180.0; var dLat=toRad(lat2-lat1); var dLon=toRad(lon2-lon1); var a=Math.Sin(dLat/2)*Math.Sin(dLat/2)+Math.Cos(toRad(lat1))*Math.Cos(toRad(lat2))*Math.Sin(dLon/2)*Math.Sin(dLon/2); var c=2*Math.Atan2(Math.Sqrt(a),Math.Sqrt(1-a)); return R*c; }
+
+        public async Task<string> GetRoute(RouteRequest request)
+        {
+            AddCors("POST, OPTIONS");
+            if (WebOperationContext.Current.IncomingRequest.Method=="OPTIONS") return null;
+            if (request==null) return "{}";
+
+            // Use geojson endpoint so response has 'features'
+            var orsUrl = $"https://api.openrouteservice.org/v2/directions/{request.Profile}/geojson";
+            var bodyObj = new { coordinates = new[] { new[] { request.FromLng, request.FromLat }, new[] { request.ToLng, request.ToLat } } };
+            string rawResponse = null; int statusCode = 0;
+            try
+            {
+                using (var httpRequest = new HttpRequestMessage(HttpMethod.Post, orsUrl))
+                {
+                    httpRequest.Headers.Add("Authorization", ORS_API_KEY);
+                    httpRequest.Headers.Add("Accept", "application/json");
+                    httpRequest.Content = new StringContent(JsonSerializer.Serialize(bodyObj), Encoding.UTF8, "application/json");
+                    using (var resp = await client.SendAsync(httpRequest))
+                    {
+                        statusCode = (int)resp.StatusCode;
+                        rawResponse = await resp.Content.ReadAsStringAsync();
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("[ROUTE] Exception calling ORS: " + ex.Message);
+            }
+
+            if (!string.IsNullOrWhiteSpace(rawResponse) && statusCode==200 && rawResponse.Contains("features"))
+            {
+                // Pass through original GeoJSON
+                return rawResponse;
+            }
+
+            // Fallback: create synthetic GeoJSON feature collection (straight line)
+            double distance = Haversine(request.FromLat,request.FromLng,request.ToLat,request.ToLng);
+            double speed = request.Profile=="foot-walking"?1.3:4.1; // m/s
+            double duration = distance/speed;
+            var fallback = new
+            {
+                type = "FeatureCollection",
+                features = new[]{ new { type="Feature", properties = new { summary = new { distance, duration }, fallback=true }, geometry = new { type="LineString", coordinates = new[]{ new[]{request.FromLng,request.FromLat}, new[]{request.ToLng,request.ToLat} } } } }
+            };
+            return JsonSerializer.Serialize(fallback);
+        }
+
+        public async Task<string> FindClosestContract(double latitude,double longitude){ AddCors("GET, POST, OPTIONS"); var path=HostingEnvironment.MapPath("~/contracts_with_coords.json"); if(string.IsNullOrWhiteSpace(path)||!File.Exists(path)) return null; var json=File.ReadAllText(path); await Task.Yield(); var list=JsonSerializer.Deserialize<List<EnrichedContract>>(json)??new List<EnrichedContract>(); var origin=new GeoCoordinate(latitude,longitude); string best=null; double min=double.MaxValue; foreach(var c in list){ var d=origin.GetDistanceTo(new GeoCoordinate(c.Latitude,c.Longitude)); if(d<min){ min=d; best=c.Name; } } return best; }
+    }
+}

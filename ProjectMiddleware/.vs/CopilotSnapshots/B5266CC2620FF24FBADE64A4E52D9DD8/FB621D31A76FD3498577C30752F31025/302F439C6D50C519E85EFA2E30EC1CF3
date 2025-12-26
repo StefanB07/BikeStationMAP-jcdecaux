@@ -1,0 +1,120 @@
+﻿// Simplified frontend logic with origin/destination points and minimal routing summary + basic messaging
+const base = 'http://localhost:8733/Design_Time_Addresses/ProjectMiddleware/Service1/rest';
+const ORS_DEFAULT_KEY = 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjQ4MTI2YWE0ODU1ZTRhY2U5MjAzZDhhNmNmOWEzNGEyIiwiaCI6Im11cm11cjY0In0=';
+
+// Message helper
+const msgHost = document.getElementById('msg');
+function showMsg(text, type='info', timeout=3000){
+  if(!msgHost) return;
+  msgHost.innerHTML = `<div class="msg-box ${type==='error'?'error':type==='success'?'success':''}">${text}</div>`;
+  if(timeout>0) setTimeout(()=>{ if(msgHost.innerHTML.includes(text)) msgHost.innerHTML=''; }, timeout);
+}
+
+// Map
+const map = L.map('map').setView([43.6044, 1.4442], 13);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+
+let originMarker = null, destMarker = null;
+function setOrigin(lat,lng){ if(originMarker){ originMarker.setLatLng([lat,lng]); } else { originMarker = L.marker([lat,lng],{draggable:true,title:'Origin'}).addTo(map); originMarker.on('dragend',()=>{ const p=originMarker.getLatLng(); applyOrigin(p.lat,p.lng,true); }); } applyOrigin(lat,lng); }
+function setDest(lat,lng){ if(destMarker){ destMarker.setLatLng([lat,lng]); } else { destMarker = L.marker([lat,lng],{draggable:true,title:'Destination'}).addTo(map); destMarker.on('dragend',()=>{ const p=destMarker.getLatLng(); applyDest(p.lat,p.lng,true); }); } applyDest(lat,lng); }
+
+let activePoint = 'origin';
+Array.from(document.querySelectorAll('input[name="activePoint"]')).forEach(r=>r.addEventListener('change',e=>{activePoint=e.target.value; showMsg('Click on map to set '+activePoint,'info',1500);}));
+
+document.getElementById('btnClearPoints').addEventListener('click',()=>{ if(originMarker){ map.removeLayer(originMarker); originMarker=null; } if(destMarker){ map.removeLayer(destMarker); destMarker=null; } showMsg('Points cleared','success'); });
+
+map.on('click', e => { const {lat,lng} = e.latlng; if(activePoint==='origin') setOrigin(lat,lng); else setDest(lat,lng); });
+
+// DOM
+const latInput = document.getElementById('latInput');
+const lngInput = document.getElementById('lngInput');
+const contractInput = document.getElementById('contractInput');
+const destLatInput = document.getElementById('destLatInput');
+const destLngInput = document.getElementById('destLngInput');
+const destContractInput = document.getElementById('destContractInput');
+const routeSummary = document.getElementById('routeSummary');
+
+// Geocode
+async function geocode(q){ if(!q.trim()) return null; const url=`https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}`; try{ const r=await fetch(url,{headers:{'Accept':'application/json'}}); if(!r.ok) return null; const list=await r.json(); return list[0]; }catch{return null;} }
+async function searchOrigin(){ const r=await geocode(document.getElementById('originQuery').value); if(r){ setOrigin(parseFloat(r.lat),parseFloat(r.lon)); map.panTo([r.lat,r.lon]); showMsg('Origin set','success'); } else showMsg('Origin not found','error'); }
+async function searchDest(){ const r=await geocode(document.getElementById('destQuery').value); if(r){ setDest(parseFloat(r.lat),parseFloat(r.lon)); map.panTo([r.lat,r.lon]); showMsg('Destination set','success'); } else showMsg('Destination not found','error'); }
+
+document.getElementById('btnOriginSearch').addEventListener('click',searchOrigin);
+document.getElementById('btnDestSearch').addEventListener('click',searchDest);
+['originQuery','destQuery'].forEach(id=>{ const el=document.getElementById(id); el.addEventListener('keydown',ev=>{ if(ev.key==='Enter'){ ev.preventDefault(); id==='originQuery'?searchOrigin():searchDest(); } }); });
+
+function norm(s){ return (s||'').toLowerCase(); }
+function pickCity(a){ return a.city||a.town||a.village||a.municipality||a.county||a.state||''; }
+async function reverseCity(lat,lng){ try{ const u=`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`; const r=await fetch(u,{headers:{'Accept':'application/json'}}); if(!r.ok) return ''; const j=await r.json(); return norm(pickCity(j.address||{})); }catch{return '';} }
+async function applyOrigin(lat,lng,silent){ latInput.value=lat.toFixed(6); lngInput.value=lng.toFixed(6); const c=await reverseCity(lat,lng); contractInput.value=c; if(!silent) routeSummary.textContent=''; }
+async function applyDest(lat,lng,silent){ destLatInput.value=lat.toFixed(6); destLngInput.value=lng.toFixed(6); const c=await reverseCity(lat,lng); destContractInput.value=c; if(!silent) routeSummary.textContent=''; }
+
+// Geolocation
+function geo(btn, setter){ if(!navigator.geolocation){ showMsg('Geolocation unsupported','error'); return; } btn.disabled=true; navigator.geolocation.getCurrentPosition(p=>{ setter(p.coords.latitude,p.coords.longitude); map.setView([p.coords.latitude,p.coords.longitude],15); btn.disabled=false; },e=>{ showMsg(e.message,'error'); btn.disabled=false; },{enableHighAccuracy:true,timeout:8000}); }
+document.getElementById('btnLocate').addEventListener('click',()=>geo(document.getElementById('btnLocate'), setOrigin));
+document.getElementById('btnLocateDest').addEventListener('click',()=>geo(document.getElementById('btnLocateDest'), setDest));
+
+// Contracts table
+document.getElementById('btnStations').addEventListener('click', async ()=>{ try{ const r=await fetch(`${base}/stations`,{headers:{'Accept':'application/json'}}); if(!r.ok) throw new Error(r.status); const data=await r.json(); const rows=document.getElementById('rows'); rows.innerHTML=''; (data||[]).forEach(c=>{ const tr=document.createElement('tr'); tr.innerHTML=`<td>${c.name||''}</td><td>${c.commercial_name||''}</td><td>${c.country_code||''}</td><td>${(c.cities||[]).join(', ')}</td>`; rows.appendChild(tr); }); showMsg('Contracts loaded','success'); }catch(e){ showMsg('Load failed: '+e.message,'error'); }});
+
+// API helpers
+async function fetchJson(url){ const r=await fetch(url,{headers:{'Accept':'application/json'}}); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); }
+function enc(x){ return encodeURIComponent(x||''); }
+const closestPickup=(lat,lng,c)=>fetchJson(`${base}/closestPickup?latitude=${lat}&longitude=${lng}&contract=${enc(c)}`);
+const closestDropoff=(lat,lng,c)=>fetchJson(`${base}/closestDropoff?latitude=${lat}&longitude=${lng}&contract=${enc(c)}`);
+
+// Routing summary only
+function haversine(lat1,lon1,lat2,lon2){ const R=6371000; const toRad=d=>d*Math.PI/180; const dLat=toRad(lat2-lat1); const dLon=toRad(lon2-lon1); const a=Math.sin(dLat/2)**2+Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2; return 2*R*Math.atan2(Math.sqrt(a),Math.sqrt(1-a)); }
+async function orsDuration(profile, fromLat,fromLng,toLat,toLng){ const endpoint= base + '/route'; const body={ Profile:profile, FromLat:fromLat, FromLng:fromLng, ToLat:toLat, ToLng:toLng, ApiKey:ORS_DEFAULT_KEY }; try{ const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(body)}); if(!r.ok) throw new Error(r.status); const j=await r.json(); const f=j.features&&j.features[0]; const s=f&&f.properties&&f.properties.summary; if(s) return {distance:s.distance,duration:s.duration}; }catch(e){ const d=haversine(fromLat,fromLng,toLat,toLng); return {distance:d,duration:d/(profile==='foot-walking'?1.3:4.1)}; } const d2=haversine(fromLat,fromLng,toLat,toLng); return {distance:d2,duration:d2/(profile==='foot-walking'?1.3:4.1)}; }
+const fmtDist=m=> (m/1000).toFixed(2)+' km';
+const fmtDur=s=> Math.round(s/60)+' min';
+
+document.getElementById('btnCompareTimes').addEventListener('click', async()=>{
+  const oLat=parseFloat(latInput.value), oLng=parseFloat(lngInput.value), dLat=parseFloat(destLatInput.value), dLng=parseFloat(destLngInput.value);
+  const oc=contractInput.value, dc=destContractInput.value;
+  if(!oc||!dc){ showMsg('Contracts missing','error'); return; }
+  try{
+    const walkOnly=await orsDuration('foot-walking',oLat,oLng,dLat,dLng);
+    if(oc===dc){
+      const pickup=await closestPickup(oLat,oLng,oc); const drop=await closestDropoff(dLat,dLng,oc);
+      if(!pickup||!pickup.position||!drop||!drop.position){ routeSummary.textContent='Stations missing.'; return; }
+      const w1=await orsDuration('foot-walking',oLat,oLng,pickup.position.lat,pickup.position.lng);
+      const bike=await orsDuration('cycling-regular',pickup.position.lat,pickup.position.lng,drop.position.lat,drop.position.lng);
+      const w2=await orsDuration('foot-walking',drop.position.lat,drop.position.lng,dLat,dLng);
+      const mixDur=w1.duration+bike.duration+w2.duration;
+      let out=`Single contract ${oc}\nWalk only: ${fmtDist(walkOnly.distance)} / ${fmtDur(walkOnly.duration)}\nMix: ${fmtDist(w1.distance+bike.distance+w2.distance)} / ${fmtDur(mixDur)}\n`;
+      out+= mixDur<walkOnly.duration ? `Faster: bike mix saves ${fmtDur(walkOnly.duration-mixDur)}` : 'Faster: walk';
+      routeSummary.textContent=out; showMsg('Compared single contract','success');
+    } else {
+      const pickupA=await closestPickup(oLat,oLng,oc); const exitA=await closestDropoff(dLat,dLng,oc);
+      if(!pickupA||!exitA||!pickupA.position||!exitA.position){ routeSummary.textContent='Origin stations missing.'; return; }
+      const entryB=await closestPickup(exitA.position.lat,exitA.position.lng,dc);
+      const destDropB=await closestDropoff(dLat,dLng,dc);
+      if(!entryB||!destDropB||!entryB.position||!destDropB.position){ routeSummary.textContent='Destination stations missing.'; return; }
+      const w1=await orsDuration('foot-walking',oLat,oLng,pickupA.position.lat,pickupA.position.lng);
+      const b1=await orsDuration('cycling-regular',pickupA.position.lat,pickupA.position.lng,exitA.position.lat,exitA.position.lng);
+      const wx=await orsDuration('foot-walking',exitA.position.lat,exitA.position.lng,entryB.position.lat,entryB.position.lng);
+      const b2=await orsDuration('cycling-regular',entryB.position.lat,entryB.position.lng,destDropB.position.lat,destDropB.position.lng);
+      const w2=await orsDuration('foot-walking',destDropB.position.lat,destDropB.position.lng,dLat,dLng);
+      const mixDur=w1.duration+b1.duration+wx.duration+b2.duration+w2.duration;
+      let out=`Cross contract ${oc}→${dc}\nWalk only: ${fmtDist(walkOnly.distance)} / ${fmtDur(walkOnly.duration)}\nMix: ${fmtDist(w1.distance+b1.distance+wx.distance+b2.distance+w2.distance)} / ${fmtDur(mixDur)}\n`;
+      out+= mixDur<walkOnly.duration ? `Faster: mix saves ${fmtDur(walkOnly.duration-mixDur)}` : 'Faster: walk';
+      routeSummary.textContent=out; showMsg('Compared cross contract','success');
+    }
+  }catch(e){ routeSummary.textContent='Failed: '+e.message; showMsg('Compare failed','error'); }
+});
+
+// Notifications
+const notifEventsEl=document.getElementById('notifEvents');
+const notifStatusEl=document.getElementById('notifStatus');
+const connectBtn=document.getElementById('btnConnectNotif');
+const disconnectBtn=document.getElementById('btnDisconnectNotif');
+const clearBtn=document.getElementById('btnClearNotif');
+const topicCheckboxes=()=>Array.from(document.querySelectorAll('.topicChk')).filter(c=>c.checked).map(c=>c.value);
+let stompClient=null; let subscriptions=[];
+function sevColor(s){ return s==='red'?'#d32f2f':s==='orange'?'#ef6c00':'#2e7d32'; }
+function addEvent(evt){ const li=document.createElement('li'); li.style.margin='4px 0'; li.style.padding='4px 6px'; const dot=document.createElement('span'); dot.textContent='●'; dot.style.color=sevColor(evt.severity); dot.style.marginRight='6px'; const body=document.createElement('span'); body.innerHTML=`<strong>${evt.type}</strong> <small class='muted'>${evt.timestampUtc}</small>`; li.appendChild(dot); li.appendChild(body); notifEventsEl.prepend(li); while(notifEventsEl.children.length>50) notifEventsEl.removeChild(notifEventsEl.lastChild); }
+function resubscribe(){ subscriptions.forEach(s=>s.unsubscribe()); subscriptions=topicCheckboxes().map(t=>stompClient.subscribe('/topic/'+t,m=>{try{addEvent(JSON.parse(m.body));}catch{}})); }
+connectBtn.addEventListener('click',()=>{ if(stompClient&&stompClient.active) return; stompClient=new StompJs.Client({ brokerURL:'ws://localhost:61614/stomp', reconnectDelay:3000, onConnect:()=>{notifStatusEl.textContent='Connected'; connectBtn.disabled=true; disconnectBtn.disabled=false; resubscribe();}, onWebSocketClose:()=>{notifStatusEl.textContent='Disconnected'; connectBtn.disabled=false; disconnectBtn.disabled=true;} }); stompClient.activate(); });
+disconnectBtn.addEventListener('click',()=>{ if(!stompClient) return; subscriptions.forEach(s=>s.unsubscribe()); subscriptions=[]; stompClient.deactivate(); });
+clearBtn.addEventListener('click',()=>{ notifEventsEl.innerHTML=''; });

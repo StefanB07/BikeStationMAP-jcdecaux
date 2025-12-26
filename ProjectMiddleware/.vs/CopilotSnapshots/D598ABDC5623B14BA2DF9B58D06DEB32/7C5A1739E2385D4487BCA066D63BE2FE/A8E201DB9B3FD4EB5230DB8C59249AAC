@@ -1,0 +1,230 @@
+﻿<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Stations UI</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet-geosearch@3.10.0/dist/geosearch.css" />
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; }
+    table { border-collapse: collapse; margin-top: 8px; }
+    th, td { border: 1px solid #ccc; padding: 6px 10px; }
+    input { margin: 4px 8px 4px 0; }
+    #map { height: 420px; margin: 12px 0; border: 1px solid #ccc; }
+    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .section { margin-top: 16px; padding: 8px 0; border-top: 1px dashed #ddd; }
+    pre { background:#f7f7f7; padding:8px; border:1px solid #ddd; overflow:auto; white-space:pre-wrap; }
+    .cols { display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:12px; }
+  </style>
+</head>
+<body>
+  <h1>Stations</h1>
+  <button id="btnStations">Load Stations</button>
+  <table>
+    <thead><tr><th>Name</th><th>Commercial</th><th>Country</th><th>Cities</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+  <h2>Pick Start Location</h2>
+  <div id="map"></div>
+
+  <h2>Closest Station (Origin)</h2>
+  <form id="closestForm">
+    <div class="row">
+      <label>Latitude <input id="latInput" name="latitude" type="number" step="any" value="43.6044" required></label>
+      <label>Longitude <input id="lngInput" name="longitude" type="number" step="any" value="1.4442" required></label>
+      <label>Contract <input id="contractInput" name="contract" type="text" value="toulouse"></label>
+      <button type="button" id="btnLocate">Use my location</button>
+      <button type="submit">Find</button>
+    </div>
+  </form>
+  <pre id="closestOut"></pre>
+
+  <div class="section"></div>
+
+  <h2>Closest Station (Destination)</h2>
+  <form id="closestFormDest">
+    <div class="row">
+      <label>Latitude <input id="destLatInput" name="latitude" type="number" step="any" value="43.6100" required></label>
+      <label>Longitude <input id="destLngInput" name="longitude" type="number" step="any" value="1.4300" required></label>
+      <label>Contract <input id="destContractInput" name="contract" type="text" value="toulouse"></label>
+      <button type="button" id="btnLocateDest">Use my location (dest)</button>
+      <button type="submit">Find</button>
+    </div>
+  </form>
+  <pre id="closestOutDest"></pre>
+
+  <div class="row">
+    <button id="btnFindBoth" type="button">Find both closest stations</button>
+  </div>
+
+  <div class="section"></div>
+
+  <h2>Compare Travel Time (OpenRouteService)</h2>
+  <div class="row">
+    <label>OpenRouteService API Key <input id="orsKeyInput" type="text" placeholder="paste your ORS key" size="48"></label>
+    <button id="btnCompareTimes" type="button">Compare walking vs bike</button>
+  </div>
+  <pre id="routeSummary"></pre>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet-geosearch@3.10.0/dist/geosearch.umd.js"></script>
+  <script>
+    const base = 'http://localhost:8733/Design_Time_Addresses/ProjectMiddleware/Service1/rest';
+    const ORS_DEFAULT_KEY = 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjQ4MTI2YWE0ODU1ZTRhY2U5MjAzZDhhNmNmOWEzNGEyIiwiaCI6Im11cm11cjY0In0=';
+
+    // Map setup
+    const defaultLat = 43.6044, defaultLng = 1.4442;
+    const map = L.map('map').setView([defaultLat, defaultLng], 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
+    const provider = new window.GeoSearch.OpenStreetMapProvider();
+    const searchControl = new window.GeoSearch.GeoSearchControl({ provider, style: 'bar', autoComplete: true, autoCompleteDelay: 200, showMarker: true, showPopup: false, keepResult: true });
+    map.addControl(searchControl);
+
+    const latInput = document.getElementById('latInput');
+    const lngInput = document.getElementById('lngInput');
+    const contractInput = document.getElementById('contractInput');
+    let marker = L.marker([defaultLat, defaultLng], { draggable: true }).addTo(map);
+
+    map.on('geosearch/showlocation', (e) => {
+      const lat = e.location && (e.location.y ?? e.location.lat);
+      const lng = e.location && (e.location.x ?? e.location.lng);
+      if (typeof lat === 'number' && typeof lng === 'number') {
+        latInput.value = lat.toFixed(6);
+        lngInput.value = lng.toFixed(6);
+        marker.setLatLng([lat, lng]);
+        map.panTo([lat, lng]);
+      }
+    });
+    map.on('click', (ev) => { const { lat, lng } = ev.latlng; latInput.value = lat.toFixed(6); lngInput.value = lng.toFixed(6); marker.setLatLng([lat, lng]); });
+    marker.on('dragend', () => { const { lat, lng } = marker.getLatLng(); latInput.value = lat.toFixed(6); lngInput.value = lng.toFixed(6); });
+    document.getElementById('btnLocate').addEventListener('click', () => { if (!navigator.geolocation) { alert('Geolocation not supported'); return; } navigator.geolocation.getCurrentPosition((pos) => { const lat = pos.coords.latitude; const lng = pos.coords.longitude; latInput.value = lat.toFixed(6); lngInput.value = lng.toFixed(6); marker.setLatLng([lat, lng]); map.setView([lat, lng], 15); }, (err) => { alert('Geolocation error: ' + err.message); }, { enableHighAccuracy: true, timeout: 8000 }); });
+
+    document.getElementById('btnStations').addEventListener('click', async () => {
+      try {
+        const res = await fetch(`${base}/stations`, { headers: { 'Accept': 'application/json' } });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        const rows = document.getElementById('rows');
+        rows.innerHTML = '';
+        (data || []).forEach(s => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td>${s.name||''}</td><td>${s.commercial_name||''}</td><td>${s.country_code||''}</td><td>${(s.cities||[]).join(', ')}</td>`;
+          rows.appendChild(tr);
+        });
+      } catch (e) { alert('Failed to load stations: ' + e.message); }
+    });
+
+    // Destination inputs
+    const destLatInput = document.getElementById('destLatInput');
+    const destLngInput = document.getElementById('destLngInput');
+    const destContractInput = document.getElementById('destContractInput');
+    document.getElementById('btnLocateDest').addEventListener('click', () => { if (!navigator.geolocation) { alert('Geolocation not supported'); return; } navigator.geolocation.getCurrentPosition((pos) => { const lat = pos.coords.latitude; const lng = pos.coords.longitude; destLatInput.value = lat.toFixed(6); destLngInput.value = lng.toFixed(6); }, (err) => { alert('Geolocation error: ' + err.message); }, { enableHighAccuracy: true, timeout: 8000 }); });
+
+    // Closest origin
+    let lastOrigStation = null; let lastDestStation = null;
+    document.getElementById('closestForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const latitude = fd.get('latitude'); const longitude = fd.get('longitude'); const contract = encodeURIComponent(fd.get('contract') || '' );
+      try {
+        const res = await fetch(`${base}/closest?latitude=${latitude}&longitude=${longitude}&contract=${contract}`, { headers: { 'Accept': 'application/json' } });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json(); lastOrigStation = data;
+        document.getElementById('closestOut').textContent = JSON.stringify(data, null, 2);
+      } catch (e2) { alert('Failed to find closest: ' + e2.message); }
+    });
+
+    // Closest destination
+    document.getElementById('closestFormDest').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const lat = destLatInput.value; const lng = destLngInput.value; const contract = encodeURIComponent(destContractInput.value || '' );
+      try {
+        const res = await fetch(`${base}/closest?latitude=${lat}&longitude=${lng}&contract=${contract}`, { headers: { 'Accept': 'application/json' } });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json(); lastDestStation = data;
+        document.getElementById('closestOutDest').textContent = JSON.stringify(data, null, 2);
+      } catch (e2) { alert('Failed to find closest (dest): ' + e2.message); }
+    });
+
+    // Find both
+    document.getElementById('btnFindBoth').addEventListener('click', async () => {
+      const oLat = latInput.value, oLng = lngInput.value, oContract = contractInput.value || '';
+      const dLat = destLatInput.value, dLng = destLngInput.value, dContract = destContractInput.value || oContract;
+      try {
+        const [resO, resD] = await Promise.all([
+          fetch(`${base}/closest?latitude=${oLat}&longitude=${oLng}&contract=${encodeURIComponent(oContract)}`, { headers: { 'Accept': 'application/json' } }),
+          fetch(`${base}/closest?latitude=${dLat}&longitude=${dLng}&contract=${encodeURIComponent(dContract)}`, { headers: { 'Accept': 'application/json' } })
+        ]);
+        if (!resO.ok) throw new Error('Origin HTTP ' + resO.status);
+        if (!resD.ok) throw new Error('Destination HTTP ' + resD.status);
+        const [oJson, dJson] = await Promise.all([resO.json(), resD.json()]);
+        lastOrigStation = oJson; lastDestStation = dJson;
+        document.getElementById('closestOut').textContent = JSON.stringify(oJson || {}, null, 2);
+        document.getElementById('closestOutDest').textContent = JSON.stringify(dJson || {}, null, 2);
+      } catch (e) { alert('Failed to find both: ' + e.message); }
+    });
+
+    // ORS helpers (GET + fallback)
+    function haversine(lat1, lon1, lat2, lon2) { const R=6371000,toRad=d=>d*Math.PI/180,dLat=toRad(lat2-lat1),dLon=toRad(lon2-lon1); const a=Math.sin(dLat/2)**2+Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2; return 2*R*Math.atan2(Math.sqrt(a),Math.sqrt(1-a)); }
+
+    async function orsRoute(profile, fromLat, fromLng, toLat, toLng, apiKey) {
+      const endpoint = `https://api.openrouteservice.org/v2/directions/${profile}`;
+      const body = { coordinates: [[Number(fromLng), Number(fromLat)], [Number(toLng), Number(toLat)]] };
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Authorization': apiKey, 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        if (!res.ok) throw new Error(`ORS ${profile} HTTP ${res.status}`);
+        const json = await res.json();
+        const feat = json.features && json.features[0];
+        const sum = feat && feat.properties && feat.properties.summary;
+        if (sum) return { distance: sum.distance, duration: sum.duration };
+        throw new Error('ORS summary missing');
+      } catch (err) {
+        // Fallback: straight line + typical speeds
+        const d = haversine(fromLat, fromLng, toLat, toLng);
+        const speed = profile === 'foot-walking' ? 1.3 : 4.1; // m/s
+        return { distance: d, duration: d / speed, fallback: true, error: err.message };
+      }
+    }
+
+    function fmtMeters(m){return (m/1000).toFixed(2)+' km';}
+    function fmtSeconds(s){return Math.round(s/60)+' min';}
+    document.getElementById('orsKeyInput').value = ORS_DEFAULT_KEY;
+
+    let lastOrigStation=null,lastDestStation=null; // ensure they exist earlier in actual file
+    document.getElementById('btnCompareTimes').addEventListener('click', async () => {
+      const apiKey=(document.getElementById('orsKeyInput').value||ORS_DEFAULT_KEY).trim();
+      const oLat=parseFloat(latInput.value),oLng=parseFloat(lngInput.value),dLat=parseFloat(destLatInput.value),dLng=parseFloat(destLngInput.value);
+      const summaryEl=document.getElementById('routeSummary');
+      if(!apiKey){alert('API key missing');return;}
+      if(!isFinite(oLat)||!isFinite(oLng)||!isFinite(dLat)||!isFinite(dLng)){alert('Bad coords');return;}
+      // fetch stations if missing
+      const ensureStation=async (lat,lng,contract,set)=>{ if(set()) return; const res=await fetch(`${base}/closest?latitude=${lat}&longitude=${lng}&contract=${encodeURIComponent(contract)}`,{headers:{'Accept':'application/json'}}); if(res.ok){ const js=await res.json(); if(set===() => lastOrigStation) lastOrigStation=js; else lastDestStation=js; }}
+      try {
+        if(!lastOrigStation){ const res=await fetch(`${base}/closest?latitude=${oLat}&longitude=${oLng}&contract=${encodeURIComponent(contractInput.value||'')}`,{headers:{'Accept':'application/json'}}); if(res.ok) lastOrigStation=await res.json(); }
+        if(!lastDestStation){ const res=await fetch(`${base}/closest?latitude=${dLat}&longitude=${dLng}&contract=${encodeURIComponent(destContractInput.value||contractInput.value||'')}`,{headers:{'Accept':'application/json'}}); if(res.ok) lastDestStation=await res.json(); }
+        const walkDirect=await orsRoute('foot-walking',oLat,oLng,dLat,dLng,apiKey);
+        let mix=null,detail='';
+        if(lastOrigStation&&lastOrigStation.position&&lastDestStation&&lastDestStation.position){
+          const a=lastOrigStation.position,b=lastDestStation.position;
+          const walk1=await orsRoute('foot-walking',oLat,oLng,a.lat,a.lng,apiKey);
+          const bike=await orsRoute('cycling-regular',a.lat,a.lng,b.lat,b.lng,apiKey);
+          const walk2=await orsRoute('foot-walking',b.lat,b.lng,dLat,dLng,apiKey);
+          mix={distance:(walk1.distance||0)+(bike.distance||0)+(walk2.distance||0),duration:(walk1.duration||0)+(bike.duration||0)+(walk2.duration||0)};
+          detail=`Legs:\n  walk1: ${fmtMeters(walk1.distance)} / ${fmtSeconds(walk1.duration)}${walk1.fallback?' (approx)':''}\n  bike:  ${fmtMeters(bike.distance)} / ${fmtSeconds(bike.duration)}${bike.fallback?' (approx)':''}\n  walk2: ${fmtMeters(walk2.distance)} / ${fmtSeconds(walk2.duration)}${walk2.fallback?' (approx)':''}\n`;
+        }
+        let out=`Origin (${oLat.toFixed(5)},${oLng.toFixed(5)}) → Dest (${dLat.toFixed(5)},${dLng.toFixed(5)})\n`;
+        out+=`Walking only: ${fmtMeters(walkDirect.distance)} / ${fmtSeconds(walkDirect.duration)}${walkDirect.fallback?' (approx)':''}\n`;
+        if(mix){ out+=`Bike mix: ${fmtMeters(mix.distance)} / ${fmtSeconds(mix.duration)}\n`+detail; }
+        else out+='Bike mix: not available (station data missing)\n';
+        if(mix&&mix.duration<walkDirect.duration) out+=`\nFaster: bikes (save ${fmtSeconds(walkDirect.duration-mix.duration)}).`; else out+='\nFaster: walk.';
+        summaryEl.textContent=out;
+      } catch(err){ summaryEl.textContent='Failed: '+err.message; }
+    });
+  </script>
+</body>
+</html>

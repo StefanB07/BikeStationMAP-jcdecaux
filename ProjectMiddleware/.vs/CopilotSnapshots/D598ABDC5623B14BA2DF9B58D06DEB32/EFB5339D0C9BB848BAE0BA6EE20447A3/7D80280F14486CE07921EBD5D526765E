@@ -1,0 +1,159 @@
+﻿<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Stations UI</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet-geosearch@3.10.0/dist/geosearch.css" />
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; }
+    table { border-collapse: collapse; margin-top: 8px; }
+    th, td { border: 1px solid #ccc; padding: 6px 10px; }
+    input { margin: 4px 8px 4px 0; }
+    #map { height: 420px; margin: 12px 0; border: 1px solid #ccc; }
+    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <h1>Stations</h1>
+  <button id="btnStations">Load Stations</button>
+  <table>
+    <thead><tr><th>Name</th><th>Commercial</th><th>Country</th><th>Cities</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+  <h2>Pick Start Location</h2>
+  <div id="map"></div>
+
+  <h2>Closest Station</h2>
+  <form id="closestForm">
+    <div class="row">
+      <label>Latitude <input id="latInput" name="latitude" type="number" step="any" value="43.6044" required></label>
+      <label>Longitude <input id="lngInput" name="longitude" type="number" step="any" value="1.4442" required></label>
+      <label>Contract <input name="contract" type="text" value="toulouse"></label>
+      <button type="button" id="btnLocate">Use my location</button>
+      <button type="submit">Find</button>
+    </div>
+  </form>
+
+  <pre id="closestOut"></pre>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet-geosearch@3.10.0/dist/geosearch.umd.js"></script>
+  <script>
+    // For WCF Service Library hosted by WCF Test Host, base address is in App.config.
+    // Update if your port/address differs.
+    const base = 'http://localhost:8733/Design_Time_Addresses/ProjectMiddleware/Service1/rest';
+
+    // Init map
+    const defaultLat = 43.6044, defaultLng = 1.4442;
+    const map = L.map('map').setView([defaultLat, defaultLng], 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    }).addTo(map);
+
+    // Search control with autocomplete using OpenStreetMap provider
+    const provider = new window.GeoSearch.OpenStreetMapProvider();
+    const searchControl = new window.GeoSearch.GeoSearchControl({
+      provider,
+      style: 'bar',
+      searchLabel: 'Search address or place',
+      autoComplete: true,
+      autoCompleteDelay: 200,
+      showMarker: true,
+      showPopup: false,
+      retainZoomLevel: false,
+      keepResult: true,
+    });
+    map.addControl(searchControl);
+
+    const latInput = document.getElementById('latInput');
+    const lngInput = document.getElementById('lngInput');
+    let marker = L.marker([defaultLat, defaultLng], { draggable: true }).addTo(map);
+
+    // Update inputs when an address is chosen from search
+    map.on('geosearch/showlocation', (e) => {
+      const lat = e.location && (e.location.y ?? e.location.lat);
+      const lng = e.location && (e.location.x ?? e.location.lng);
+      if (typeof lat === 'number' && typeof lng === 'number') {
+        latInput.value = lat.toFixed(6);
+        lngInput.value = lng.toFixed(6);
+        marker.setLatLng([lat, lng]);
+        map.panTo([lat, lng]);
+      }
+    });
+
+    // Click on map to set coordinates
+    map.on('click', (ev) => {
+      const { lat, lng } = ev.latlng;
+      latInput.value = lat.toFixed(6);
+      lngInput.value = lng.toFixed(6);
+      marker.setLatLng([lat, lng]);
+    });
+
+    // Drag marker to update inputs
+    marker.on('dragend', () => {
+      const { lat, lng } = marker.getLatLng();
+      latInput.value = lat.toFixed(6);
+      lngInput.value = lng.toFixed(6);
+    });
+
+    // Use browser geolocation
+    document.getElementById('btnLocate').addEventListener('click', () => {
+      if (!navigator.geolocation) {
+        alert('Geolocation not supported');
+        return;
+      }
+      navigator.geolocation.getCurrentPosition((pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        latInput.value = lat.toFixed(6);
+        lngInput.value = lng.toFixed(6);
+        marker.setLatLng([lat, lng]);
+        map.setView([lat, lng], 15);
+      }, (err) => {
+        alert('Geolocation error: ' + err.message);
+      }, { enableHighAccuracy: true, timeout: 8000 });
+    });
+
+    // Existing buttons logic
+    document.getElementById('btnStations').addEventListener('click', async () => {
+      try {
+        const res = await fetch(`${base}/stations`, { headers: { 'Accept': 'application/json' } });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        const rows = document.getElementById('rows');
+        rows.innerHTML = '';
+        (data || []).forEach(s => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td>${s.name||''}</td>
+                          <td>${s.commercial_name||''}</td>
+                          <td>${s.country_code||''}</td>
+                          <td>${(s.cities||[]).join(', ')}</td>`;
+          rows.appendChild(tr);
+        });
+      } catch (e) {
+        alert('Failed to load stations: ' + e.message);
+      }
+    });
+
+    document.getElementById('closestForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const latitude = fd.get('latitude');
+      const longitude = fd.get('longitude');
+      const contract = encodeURIComponent(fd.get('contract') || '');
+      try {
+        const res = await fetch(`${base}/closest?latitude=${latitude}&longitude=${longitude}&contract=${contract}`, {
+          headers: { 'Accept': 'application/json' }
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        document.getElementById('closestOut').textContent = JSON.stringify(await res.json(), null, 2);
+      } catch (e2) {
+        alert('Failed to find closest: ' + e2.message);
+      }
+    });
+  </script>
+</body>
+</html>

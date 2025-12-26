@@ -1,0 +1,65 @@
+﻿/* Layout variables */
+:root { --bg:#f5f7fa; --panel-bg:#fff; --border:#d9e0e6; --accent:#1565c0; --accent-alt:#ef6c00; --accent-green:#2e7d32; --text:#1f2933; --muted:#6b7785; --radius:8px; --shadow:0 4px 12px rgba(0,0,0,.06); }
+html,body { height:100%; }
+body { font-family: system-ui, Arial, sans-serif; margin:0; background:var(--bg); color:var(--text); -webkit-font-smoothing:antialiased; }
+#app { max-width:1280px; margin:0 auto; padding:28px 34px 64px; }
+
+h1 { font-size:28px; font-weight:600; margin:0 0 24px; letter-spacing:.5px; }
+h2 { font-size:18px; font-weight:600; margin:0 0 14px; }
+
+.layout { display:grid; grid-template-columns:1fr 340px; gap:28px; align-items:start; }
+.side-col .sticky { position:sticky; top:28px; }
+
+.panel { background:var(--panel-bg); border:1px solid var(--border); padding:18px 20px 20px; border-radius:var(--radius); box-shadow:var(--shadow); backdrop-filter:saturate(160%) blur(4px); }
+.panel.compact { padding:12px 14px; }
+.panel:not(.compact) + .panel { margin-top:26px; }
+
+/* Table */
+.table-wrap { max-height:260px; overflow:auto; border:1px solid var(--border); border-radius:var(--radius); background:#fff; }
+.table-wrap table { width:100%; border-collapse:collapse; font-size:13px; }
+.table-wrap th { position:sticky; top:0; background:#eef2f6; font-weight:600; }
+.table-wrap th, .table-wrap td { border:1px solid var(--border); padding:6px 10px; text-align:left; }
+.table-wrap tbody tr:hover { background:#f3f7fb; }
+
+/* Rows / forms */
+.row { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+.row.small-gap { gap:8px; }
+.row.stretch > * { flex:1 1 220px; }
+.address-row { margin-top:6px; display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:18px; }
+.col { display:flex; flex-direction:column; gap:8px; }
+label { font-size:13px; font-weight:500; display:flex; flex-direction:column; gap:6px; }
+
+input[type=text], input[type=number] { padding:8px 10px; border:1px solid var(--border); border-radius:6px; font-size:13px; background:#fff; transition:border-color .15s, box-shadow .15s; }
+input[readonly] { background:#f1f5f9; color:var(--muted); }
+input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 2px rgba(21,101,192,.18); }
+
+button { cursor:pointer; border:1px solid var(--accent); background:var(--accent); color:#fff; font-size:13px; padding:9px 16px; border-radius:6px; font-weight:600; letter-spacing:.35px; display:inline-flex; align-items:center; gap:6px; transition:background .15s, transform .15s; }
+button.secondary { background:#fff; color:var(--accent); }
+button.secondary:hover { background:#f0f4fa; }
+button:hover:not(:disabled) { background:#0d4f99; }
+button:active:not(:disabled) { transform:translateY(1px); }
+button:disabled { opacity:.55; cursor:not-allowed; }
+
+#map { height:430px; margin:14px 0 4px; border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow); }
+
+pre { background:#0f1114; color:#e2e8f0; padding:12px 14px; border-radius:6px; font-size:12px; line-height:1.35; max-height:240px; overflow:auto; border:1px solid #1e293b; }
+
+/* Message */
+#msg { min-height:22px; margin-bottom:4px; }
+.msg-box { padding:8px 12px; border-radius:6px; background:#e3f2fd; border:1px solid #90caf9; color:#0d47a1; font-size:13px; display:flex; align-items:center; gap:10px; }
+.msg-box.error { background:#ffebee; border-color:#ef9a9a; color:#b71c1c; }
+.msg-box.success { background:#e8f5e9; border-color:#a5d6a7; color:#1b5e20; }
+
+/* Notifications */
+.notif-list { list-style:none; margin:0; padding:0; max-height:360px; overflow:auto; }
+.notif-list li { background:#fff; border:1px solid var(--border); border-radius:6px; padding:6px 8px; margin:4px 0; font-size:12px; display:flex; align-items:center; }
+.notif-list li strong { font-weight:600; }
+
+/* Utility */
+.flex-grow { flex:1; }
+.muted { color:var(--muted); }
+
+/* Responsive */
+@media (max-width:1080px){ .layout { grid-template-columns:1fr 300px; } }
+@media (max-width:860px){ .layout { grid-template-columns:1fr; } .side-col { order:-1; } #app { padding:22px 22px 54px; } }
+@media (max-width:560px){ h1 { font-size:24px; } button { padding:8px 14px; } #map { height:360px; } }

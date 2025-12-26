@@ -1,0 +1,155 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Net.Http;
+using System.Threading.Tasks;
+using System.Text.Json;
+using System.Device.Location;
+using System.IO;
+using System.ServiceModel.Web;
+using classes;
+
+namespace ProjectMiddleware
+{
+    public class Service1 : IService1
+    {
+        private readonly HttpClient client = new HttpClient();
+        private static readonly string CacheBase = "http://localhost:8733/Design_Time_Addresses/Cache/Service1/rest";
+
+        // ---------------- Public API ----------------
+        public string GetData(int value) => $"You entered: {value}";
+
+        public CompositeType GetDataUsingDataContract(CompositeType composite)
+        {
+            if (composite == null) throw new ArgumentNullException(nameof(composite));
+            if (composite.BoolValue) composite.StringValue += "Suffix";
+            return composite;
+        }
+
+        public async Task<List<GeneralStation>> GetStations()
+        {
+            AddCors("*");
+            var url = CacheBase + "/contracts";
+            using (var response = await client.GetAsync(url))
+            {
+                response.EnsureSuccessStatusCode();
+                var json = await response.Content.ReadAsStringAsync();
+                return JsonSerializer.Deserialize<List<GeneralStation>>(json) ?? new List<GeneralStation>();
+            }
+        }
+
+        // Legacy (pickup semantics = available bikes)
+        public async Task<Station> ClosestStation(double latitude, double longitude, string contract)
+        {
+            AddCorsDefault();
+            if (IsPreflight()) return null;
+            var stations = await FetchStations(contract);
+            return FindClosest(stations, latitude, longitude, s => s.available_bikes > 0);
+        }
+
+        public async Task<Station> ClosestPickup(double latitude, double longitude, string contract)
+        {
+            AddCorsDefault();
+            if (IsPreflight()) return null;
+            var stations = await FetchStations(contract);
+            return FindClosest(stations, latitude, longitude, s => s.available_bikes > 0);
+        }
+
+        public async Task<Station> ClosestDropoff(double latitude, double longitude, string contract)
+        {
+            AddCorsDefault();
+            if (IsPreflight()) return null;
+            var stations = await FetchStations(contract);
+            return FindClosest(stations, latitude, longitude, s => s.available_bike_stands > 0);
+        }
+
+        public async Task<string> GetRoute(RouteRequest request)
+        {
+            AddCors("*", "POST, OPTIONS");
+            if (IsPreflight()) return null;
+
+            var orsUrl = string.Format("https://api.openrouteservice.org/v2/directions/{0}", request.Profile);
+            var bodyObj = new
+            {
+                coordinates = new[] { new[] { request.FromLng, request.FromLat }, new[] { request.ToLng, request.ToLat } },
+                geometry_format = "geojson",
+                instructions = false,
+                elevation = false,
+                geometry_simplify = false
+            };
+
+            using (var httpRequest = new HttpRequestMessage(HttpMethod.Post, orsUrl))
+            {
+                httpRequest.Headers.Add("Authorization", request.ApiKey);
+                httpRequest.Content = new StringContent(JsonSerializer.Serialize(bodyObj), System.Text.Encoding.UTF8, "application/json");
+                using (var response = await client.SendAsync(httpRequest))
+                {
+                    response.EnsureSuccessStatusCode();
+                    return await response.Content.ReadAsStringAsync();
+                }
+            }
+        }
+
+        public async Task<string> FindClosestContract(double latitude, double longitude)
+        {
+            var path = System.Web.Hosting.HostingEnvironment.MapPath("~/contracts_with_coords.json");
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
+            var json = File.ReadAllText(path);
+            await Task.Yield();
+            var contracts = JsonSerializer.Deserialize<List<EnrichedContract>>(json) ?? new List<EnrichedContract>();
+            var userLoc = new GeoCoordinate(latitude, longitude);
+            string best = null; double bestDist = double.MaxValue;
+            foreach (var c in contracts)
+            {
+                var loc = new GeoCoordinate(c.Latitude, c.Longitude);
+                var d = userLoc.GetDistanceTo(loc);
+                if (d < bestDist) { bestDist = d; best = c.Name; }
+            }
+            return best;
+        }
+
+        // ---------------- Helpers ----------------
+        private async Task<List<Station>> FetchStations(string contract)
+        {
+            contract = (contract ?? string.Empty).Trim();
+            if (contract.Length == 0) return new List<Station>();
+            var url = CacheBase + "/stations?contract=" + Uri.EscapeDataString(contract);
+            using (var response = await client.GetAsync(url))
+            {
+                response.EnsureSuccessStatusCode();
+                var json = await response.Content.ReadAsStringAsync();
+                return JsonSerializer.Deserialize<List<Station>>(json) ?? new List<Station>();
+            }
+        }
+
+        private static Station FindClosest(IEnumerable<Station> stations, double refLat, double refLng, Func<Station, bool> predicate)
+        {
+            var refPoint = new GeoCoordinate(refLat, refLng);
+            Station best = null; double bestDist = double.MaxValue;
+            foreach (var s in stations)
+            {
+                if (s == null || s.position == null) continue;
+                if (!string.Equals(s.status, "OPEN", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!predicate(s)) continue;
+                var dist = refPoint.GetDistanceTo(new GeoCoordinate(s.position.lat, s.position.lng));
+                if (dist < bestDist)
+                {
+                    bestDist = dist;
+                    best = s;
+                }
+            }
+            return best;
+        }
+
+        private static void AddCors(string origin, string methods = null)
+        {
+            var ctx = WebOperationContext.Current;
+            if (ctx == null) return;
+            ctx.OutgoingResponse.Headers.Add("Access-Control-Allow-Origin", origin);
+            ctx.OutgoingResponse.Headers.Add("Access-Control-Allow-Headers", "Content-Type, Accept");
+            if (!string.IsNullOrEmpty(methods)) ctx.OutgoingResponse.Headers.Add("Access-Control-Allow-Methods", methods);
+        }
+
+        private static void AddCorsDefault() => AddCors("*", "GET, POST, OPTIONS");
+        private static bool IsPreflight() => WebOperationContext.Current?.IncomingRequest?.Method == "OPTIONS";
+    }
+}

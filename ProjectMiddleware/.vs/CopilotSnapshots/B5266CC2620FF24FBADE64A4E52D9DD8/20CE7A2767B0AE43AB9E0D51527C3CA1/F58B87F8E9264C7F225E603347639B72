@@ -1,0 +1,318 @@
+﻿// Main application JavaScript extracted from index.html (with auto contract detection)
+
+const base = 'http://localhost:8733/Design_Time_Addresses/ProjectMiddleware/Service1/rest';
+const ORS_DEFAULT_KEY = 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjQ4MTI2YWE0ODU1ZTRhY2U5MjAzZDhhNmNmOWEzNGEyIiwiaCI6Im11cm11cjY0In0=';
+
+// Map setup
+const defaultLat = 43.6044, defaultLng = 1.4442;
+const map = L.map('map').setView([defaultLat, defaultLng], 13);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
+const provider = new window.GeoSearch.OpenStreetMapProvider();
+const searchControl = new window.GeoSearch.GeoSearchControl({ provider, style: 'bar', autoComplete: true, autoCompleteDelay: 200, showMarker: true, showPopup: false, keepResult: true });
+map.addControl(searchControl);
+
+// Routing layer
+const routeLayer = L.layerGroup().addTo(map);
+function clearRoute(){ routeLayer.clearLayers(); }
+function drawPolyline(latlngs, color, dash=false){ return L.polyline(latlngs,{color,weight:4,opacity:0.9,dashArray:dash?'6 6':null}).addTo(routeLayer); }
+
+// Inputs & origin marker
+const latInput = document.getElementById('latInput');
+const lngInput = document.getElementById('lngInput');
+const contractInput = document.getElementById('contractInput');
+const destLatInput = document.getElementById('destLatInput');
+const destLngInput = document.getElementById('destLngInput');
+const destContractInput = document.getElementById('destContractInput');
+let marker = L.marker([defaultLat, defaultLng], { draggable: true }).addTo(map);
+
+// Contract detection helpers
+function norm(s){ return (s||'').toLowerCase(); }
+function pickCity(addr){
+  return addr.city || addr.town || addr.village || addr.municipality || addr.county || addr.state || '';
+}
+async function detectCityContract(lat,lng){
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}`;
+    const resp = await fetch(url,{headers:{'Accept':'application/json'}});
+    if(!resp.ok) return null;
+    const json = await resp.json();
+    const city = norm(pickCity(json.address||{}));
+    if(!city) return null;
+    // contract convention: contract name equals lowercase city name
+    return city; // you may refine mapping later if needed
+  } catch { return null; }
+}
+async function updateOriginContract(){
+  const lat = parseFloat(latInput.value); const lng = parseFloat(lngInput.value);
+  if(!isFinite(lat)||!isFinite(lng)) return;
+  const c = await detectCityContract(lat,lng);
+  if(c) contractInput.value = c; else contractInput.value='';
+}
+async function updateDestContract(){
+  const lat = parseFloat(destLatInput.value); const lng = parseFloat(destLngInput.value);
+  if(!isFinite(lat)||!isFinite(lng)) return;
+  const c = await detectCityContract(lat,lng);
+  if(c) destContractInput.value = c; else destContractInput.value='';
+}
+
+function onOriginChanged(){ updateOriginContract(); }
+function onDestChanged(){ updateDestContract(); }
+
+latInput.addEventListener('change', onOriginChanged);
+lngInput.addEventListener('change', onOriginChanged);
+destLatInput.addEventListener('change', onDestChanged);
+destLngInput.addEventListener('change', onDestChanged);
+
+map.on('geosearch/showlocation', async (e) => {
+  const lat = e.location && (e.location.y ?? e.location.lat);
+  const lng = e.location && (e.location.x ?? e.location.lng);
+  if (typeof lat === 'number' && typeof lng === 'number') {
+    latInput.value = lat.toFixed(6);
+    lngInput.value = lng.toFixed(6);
+    marker.setLatLng([lat, lng]);
+    map.panTo([lat, lng]);
+    await updateOriginContract();
+  }
+});
+map.on('click', async (ev) => { const { lat, lng } = ev.latlng; latInput.value = lat.toFixed(6); lngInput.value = lng.toFixed(6); marker.setLatLng([lat, lng]); await updateOriginContract(); });
+marker.on('dragend', async () => { const { lat, lng } = marker.getLatLng(); latInput.value = lat.toFixed(6); lngInput.value = lng.toFixed(6); await updateOriginContract(); });
+document.getElementById('btnLocate').addEventListener('click', () => { if (!navigator.geolocation) { alert('Geolocation not supported'); return; } navigator.geolocation.getCurrentPosition(async (pos) => { const lat = pos.coords.latitude; const lng = pos.coords.longitude; latInput.value = lat.toFixed(6); lngInput.value = lng.toFixed(6); marker.setLatLng([lat, lng]); map.setView([lat, lng], 15); await updateOriginContract(); }, (err) => { alert('Geolocation error: ' + err.message); }, { enableHighAccuracy: true, timeout: 8000 }); });
+document.getElementById('btnLocateDest').addEventListener('click', () => { if (!navigator.geolocation) { alert('Geolocation not supported'); return; } navigator.geolocation.getCurrentPosition(async (pos) => { destLatInput.value = pos.coords.latitude.toFixed(6); destLngInput.value = pos.coords.longitude.toFixed(6); await updateDestContract(); }, (err) => { alert('Geolocation error: ' + err.message); }, { enableHighAccuracy: true, timeout: 8000 }); });
+
+// Load contracts list (still manual trigger; uses cache service through backend)
+const stationsBtn = document.getElementById('btnStations');
+stationsBtn.addEventListener('click', async () => {
+  try {
+    const res = await fetch(`${base}/stations`, { headers: { 'Accept': 'application/json' } });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    const rows = document.getElementById('rows'); rows.innerHTML = '';
+    (data || []).forEach(s => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${s.name||''}</td><td>${s.commercial_name||''}</td><td>${s.country_code||''}</td><td>${(s.cities||[]).join(', ')}</td>`;
+      rows.appendChild(tr);
+    });
+  } catch (e) { alert('Failed to load stations: ' + e.message); }
+});
+
+let lastOrigStation = null; let lastDestStation = null;
+
+// Closest origin
+const closestForm = document.getElementById('closestForm');
+closestForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  await updateOriginContract();
+  const latitude = latInput.value; const longitude = lngInput.value; const contract = encodeURIComponent(contractInput.value||'');
+  if(!contract){ alert('Could not detect contract for origin.'); return; }
+  try { const res = await fetch(`${base}/closest?latitude=${latitude}&longitude=${longitude}&contract=${contract}`,{headers:{'Accept':'application/json'}}); if(!res.ok) throw new Error('HTTP '+res.status); lastOrigStation = await res.json(); document.getElementById('closestOut').textContent = JSON.stringify(lastOrigStation,null,2); } catch(err){ alert('Origin closest error: '+err.message); }
+});
+// Closest destination
+const closestFormDest = document.getElementById('closestFormDest');
+closestFormDest.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  await updateDestContract();
+  const latitude = destLatInput.value; const longitude = destLngInput.value; const contract = encodeURIComponent(destContractInput.value||'');
+  if(!contract){ alert('Could not detect contract for destination.'); return; }
+  try { const res = await fetch(`${base}/closest?latitude=${latitude}&longitude=${longitude}&contract=${contract}`,{headers:{'Accept':'application/json'}}); if(!res.ok) throw new Error('HTTP '+res.status); lastDestStation = await res.json(); document.getElementById('closestOutDest').textContent = JSON.stringify(lastDestStation,null,2); } catch(err){ alert('Dest closest error: '+err.message); }
+});
+
+// Both origin & destination
+const btnFindBoth = document.getElementById('btnFindBoth');
+btnFindBoth.addEventListener('click', async () => {
+  await updateOriginContract(); await updateDestContract();
+  const oLat = latInput.value, oLng = lngInput.value, oContract = contractInput.value || ''; const dLat = destLatInput.value, dLng = destLngInput.value, dContract = destContractInput.value || oContract;
+  if(!oContract){ alert('Origin contract not detected'); return; }
+  if(!dContract){ alert('Destination contract not detected'); return; }
+  try {
+    const [ro, rd] = await Promise.all([
+      fetch(`${base}/closest?latitude=${oLat}&longitude=${oLng}&contract=${encodeURIComponent(oContract)}`,{headers:{'Accept':'application/json'}}),
+      fetch(`${base}/closest?latitude=${dLat}&longitude=${dLng}&contract=${encodeURIComponent(dContract)}`,{headers:{'Accept':'application/json'}})
+    ]);
+    if(!ro.ok) throw new Error('Origin HTTP '+ro.status); if(!rd.ok) throw new Error('Dest HTTP '+rd.status);
+    const [oJson,dJson] = await Promise.all([ro.json(), rd.json()]); lastOrigStation=oJson; lastDestStation=dJson;
+    document.getElementById('closestOut').textContent = JSON.stringify(oJson||{},null,2);
+    document.getElementById('closestOutDest').textContent = JSON.stringify(dJson||{},null,2);
+  } catch(err){ alert('Find both failed: '+err.message); }
+});
+
+// Haversine
+function haversine(lat1, lon1, lat2, lon2){ const R=6371000; const toRad=d=>d*Math.PI/180; const dLat=toRad(lat2-lat1); const dLon=toRad(lon2-lon1); const a=Math.sin(dLat/2)**2+Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2; return 2*R*Math.atan2(Math.sqrt(a),Math.sqrt(1-a)); }
+
+// ORS directions (proxied via backend)
+async function orsRoute(profile, fromLat, fromLng, toLat, toLng, apiKey){
+  const endpoint= base + '/route';
+  const body={ Profile:profile, FromLat:fromLat, FromLng:fromLng, ToLat:toLat, ToLng:toLng, ApiKey:apiKey };
+  try {
+    const res=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(body)});
+    if(!res.ok) throw new Error('Proxy '+profile+' '+res.status);
+    const json=await res.json();
+    const feat=json.features && json.features[0];
+    const sum=feat && feat.properties && feat.properties.summary;
+    const coords=(feat && feat.geometry && feat.geometry.type==='LineString')? feat.geometry.coordinates.map(c=>[c[1],c[0]]) : [[fromLat,fromLng],[toLat,toLng]];
+    if(sum) return {distance:sum.distance,duration:sum.duration,coords};
+    throw new Error('No summary');
+  } catch(err){
+    const d=haversine(fromLat,fromLng,toLat,toLng);
+    return {distance:d,duration:d/(profile==='foot-walking'?1.3:4.1),coords:[[fromLat,fromLng],[toLat,toLng]],fallback:true,error:err.message};
+  }
+}
+
+function fmtMeters(m){return (m/1000).toFixed(2)+' km';}
+function fmtSeconds(s){return Math.round(s/60)+' min';}
+const orsKeyInput = document.getElementById('orsKeyInput');
+orsKeyInput.value=ORS_DEFAULT_KEY;
+
+// Helpers for closest pickup/dropoff
+async function fetchJson(url){ const r=await fetch(url,{headers:{'Accept':'application/json'}}); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); }
+function enc(v){ return encodeURIComponent(v||''); }
+async function getClosestPickup(lat,lng,contract){ return fetchJson(`${base}/closestPickup?latitude=${lat}&longitude=${lng}&contract=${enc(contract)}`); }
+async function getClosestDropoff(lat,lng,contract){ return fetchJson(`${base}/closestDropoff?latitude=${lat}&longitude=${lng}&contract=${enc(contract)}`); }
+
+// Compare times: now branches if contracts differ and uses pickup/dropoff endpoints
+const btnCompareTimes = document.getElementById('btnCompareTimes');
+btnCompareTimes.addEventListener('click', async () => {
+  await updateOriginContract(); await updateDestContract();
+  const apiKey=(orsKeyInput.value||ORS_DEFAULT_KEY).trim();
+  const oLat=parseFloat(latInput.value), oLng=parseFloat(lngInput.value), dLat=parseFloat(destLatInput.value), dLng=parseFloat(destLngInput.value);
+  const summaryEl=document.getElementById('routeSummary');
+  if(!apiKey){alert('API key missing');return;} if(!isFinite(oLat)||!isFinite(oLng)||!isFinite(dLat)||!isFinite(dLng)){alert('Bad coords');return;}
+
+  const oc = (contractInput.value||'').trim();
+  const dc = (destContractInput.value||'').trim();
+  if(!oc || !dc){ summaryEl.textContent='Contract detection failed.'; return; }
+
+  try {
+    clearRoute();
+    const walkDirect=await orsRoute('foot-walking',oLat,oLng,dLat,dLng,apiKey);
+    drawPolyline(walkDirect.coords,'#1565c0',walkDirect.fallback); // direct walk
+
+    if(oc === dc){
+      // Single contract: pickup near origin, dropoff near destination
+      const pickup = await getClosestPickup(oLat,oLng,oc);
+      const drop   = await getClosestDropoff(dLat,dLng,oc);
+      if(!pickup||!pickup.position||!drop||!drop.position){ summaryEl.textContent='Stations not found.'; return; }
+      const w1 = await orsRoute('foot-walking',oLat,oLng,pickup.position.lat,pickup.position.lng,apiKey);
+      const b  = await orsRoute('cycling-regular',pickup.position.lat,pickup.position.lng,drop.position.lat,drop.position.lng,apiKey);
+      const w2 = await orsRoute('foot-walking',drop.position.lat,drop.position.lng,dLat,dLng,apiKey);
+      drawPolyline(w1.coords,'#2e7d32',w1.fallback);
+      drawPolyline(b.coords,'#ef6c00',b.fallback);
+      drawPolyline(w2.coords,'#2e7d32',w2.fallback);
+      const bounds=L.latLngBounds([...w1.coords,...b.coords,...w2.coords]); map.fitBounds(bounds.pad(0.05));
+      const mixDur=(w1.duration||0)+(b.duration||0)+(w2.duration||0);
+      let out=`Origin (${oLat.toFixed(5)},${oLng.toFixed(5)}) → Dest (${dLat.toFixed(5)},${dLng.toFixed(5)})\n`;
+      out+=`Walking only: ${fmtMeters(walkDirect.distance)} / ${fmtSeconds(walkDirect.duration)}${walkDirect.fallback?' (approx)':''}\n`;
+      out+=`Bike mix (walk-bike-walk): ${fmtMeters((w1.distance||0)+(b.distance||0)+(w2.distance||0))} / ${fmtSeconds(mixDur)}\n`;
+      out+= (mixDur<walkDirect.duration)? `\nFaster: bikes (save ${fmtSeconds(walkDirect.duration-mixDur)}).` : `\nFaster: walk.`;
+      summaryEl.textContent=out;
+    } else {
+      // Cross contract: pickupA (origin), exitA (near dest, origin contract), entryB (near exitA, dest contract), destDropB (near dest)
+      const pickupA = await getClosestPickup(oLat,oLng,oc);
+      const exitA   = await getClosestDropoff(dLat,dLng,oc);
+      if(!pickupA||!exitA||!pickupA.position||!exitA.position){ summaryEl.textContent='Origin contract stations not found.'; return; }
+      const baseLat = exitA.position.lat, baseLng = exitA.position.lng;
+      const entryB  = await getClosestPickup(baseLat,baseLng,dc);
+      const destDropB = await getClosestDropoff(dLat,dLng,dc);
+      if(!entryB||!destDropB||!entryB.position||!destDropB.position){ summaryEl.textContent='Destination contract stations not found.'; return; }
+
+      const w1 = await orsRoute('foot-walking', oLat,oLng, pickupA.position.lat,pickupA.position.lng, apiKey);
+      const b1 = await orsRoute('cycling-regular', pickupA.position.lat,pickupA.position.lng, exitA.position.lat,exitA.position.lng, apiKey);
+      const wx = await orsRoute('foot-walking', exitA.position.lat,exitA.position.lng, entryB.position.lat,entryB.position.lng, apiKey);
+      const b2 = await orsRoute('cycling-regular', entryB.position.lat,entryB.position.lng, destDropB.position.lat,destDropB.position.lng, apiKey);
+      const w2 = await orsRoute('foot-walking', destDropB.position.lat,destDropB.position.lng, dLat,dLng, apiKey);
+
+      drawPolyline(w1.coords,'#2e7d32',w1.fallback);
+      drawPolyline(b1.coords,'#ef6c00',b1.fallback);
+      drawPolyline(wx.coords,'#1565c0',wx.fallback);
+      drawPolyline(b2.coords,'#ef6c00',b2.fallback);
+      drawPolyline(w2.coords,'#2e7d32',w2.fallback);
+      const bounds=L.latLngBounds([...w1.coords,...b1.coords,...wx.coords,...b2.coords,...w2.coords]); map.fitBounds(bounds.pad(0.05));
+
+      const mixDur=(w1.duration||0)+(b1.duration||0)+(wx.duration||0)+(b2.duration||0)+(w2.duration||0);
+      const mixDist=(w1.distance||0)+(b1.distance||0)+(wx.distance||0)+(b2.distance||0)+(w2.distance||0);
+      let out=`Origin (${oLat.toFixed(5)},${oLng.toFixed(5)}) [${oc}] → Dest (${dLat.toFixed(5)},${dLng.toFixed(5)}) [${dc}]\n`;
+      out+=`Walking only: ${fmtMeters(walkDirect.distance)} / ${fmtSeconds(walkDirect.duration)}${walkDirect.fallback?' (approx)':''}\n`;
+      out+=`Cross-contract (walk-bike-walk-bike-walk): ${fmtMeters(mixDist)} / ${fmtSeconds(mixDur)}\n`;
+      summaryEl.textContent=out;
+    }
+  } catch(err){ summaryEl.textContent='Failed: '+err.message; }
+});
+
+// ================= Notifications (STOMP) =================
+const notifEventsEl = document.getElementById('notifEvents');
+const notifStatusEl = document.getElementById('notifStatus');
+const connectBtn = document.getElementById('btnConnectNotif');
+const disconnectBtn = document.getElementById('btnDisconnectNotif');
+const clearBtn = document.getElementById('btnClearNotif');
+const topicCheckboxes = () => Array.from(document.querySelectorAll('.topicChk'))
+                                   .filter(c => c.checked)
+                                   .map(c => c.value);
+
+let stompClient = null;
+let subscriptions = [];
+
+function sevColor(sev){
+  switch(sev){
+    case 'red': return '#d32f2f';
+    case 'orange': return '#ef6c00';
+    default: return '#2e7d32';
+  }
+}
+function escapeHtml(str){
+  return str.replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[s] || s));
+}
+function addEvent(evt){
+  const li=document.createElement('li');
+  li.style.border='1px solid #ddd'; li.style.margin='4px 0'; li.style.padding='4px 6px';
+  li.style.display='flex'; li.style.gap='8px';
+  const dot=document.createElement('span'); dot.textContent='●'; dot.style.color=sevColor(evt.severity); dot.style.fontSize='18px';
+  const body=document.createElement('div'); body.style.flex='1';
+  body.innerHTML=`<strong>${evt.type}</strong> <span style="background:${sevColor(evt.severity)};color:#fff;padding:2px 6px;border-radius:4px;font-size:11px;">${evt.severity}</span> <small style="color:#666">${evt.timestampUtc}</small><br><em>${evt.topic}</em><br><code style="font-size:11px;">${escapeHtml(JSON.stringify(evt.payload))}</code>`;
+  li.appendChild(dot); li.appendChild(body);
+  notifEventsEl.prepend(li);
+  while(notifEventsEl.children.length>50) notifEventsEl.removeChild(notifEventsEl.lastChild);
+}
+
+function resubscribe(){
+  subscriptions.forEach(s=>s.unsubscribe());
+  subscriptions = topicCheckboxes().map(t => {
+    return stompClient.subscribe('/topic/' + t, msg => {
+      try { addEvent(JSON.parse(msg.body)); } catch(e){ console.warn('Parse error', e); }
+    });
+  });
+}
+
+connectBtn.addEventListener('click', () => {
+  if(stompClient && stompClient.active) return;
+  stompClient = new StompJs.Client({
+    brokerURL: 'ws://localhost:61614/stomp',
+    reconnectDelay: 3000,
+    onConnect: () => {
+      notifStatusEl.textContent='Connected';
+      connectBtn.disabled=true; disconnectBtn.disabled=false;
+      resubscribe();
+    },
+    onWebSocketClose: () => {
+      notifStatusEl.textContent='Disconnected';
+      connectBtn.disabled=false; disconnectBtn.disabled=true;
+    },
+    onStompError: frame => {
+      notifStatusEl.textContent='Broker error: ' + frame.headers['message'];
+    }
+  });
+  stompClient.activate();
+});
+
+disconnectBtn.addEventListener('click', () => {
+  if(!stompClient) return;
+  subscriptions.forEach(s=>s.unsubscribe());
+  subscriptions=[];
+  stompClient.deactivate();
+});
+
+clearBtn.addEventListener('click', () => { notifEventsEl.innerHTML=''; });
+
+document.querySelectorAll('.topicChk').forEach(chk => {
+  chk.addEventListener('change', () => {
+    if(stompClient && stompClient.active) resubscribe();
+  });
+});

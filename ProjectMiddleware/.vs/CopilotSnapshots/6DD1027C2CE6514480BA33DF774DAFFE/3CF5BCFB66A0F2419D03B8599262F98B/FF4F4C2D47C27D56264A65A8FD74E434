@@ -1,0 +1,136 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Text.Json;
+using System.Threading;
+using Apache.NMS;
+using Apache.NMS.Stomp; // switch to STOMP provider
+
+namespace NotificationsProducer
+{
+    internal class Program
+    {
+        // Use STOMP over TCP (ActiveMQ listens on 61613 by default)
+        private static readonly string BrokerUri = "stomp:tcp://localhost:61613";
+        private static readonly string[] Topics = { "meteo.alerts", "pollution.air" };
+        private static readonly Random Rng = new Random();
+
+        static void Main(string[] args)
+        {
+            Console.WriteLine("Fake Notifications Producer starting...");
+            Console.WriteLine("Press Ctrl+C to stop.");
+
+            // Use 'var' to let the compiler infer the concrete STOMP factory type, avoiding the cast error.
+            var connectionFactory = new ConnectionFactory(BrokerUri);
+
+            IConnection connection = null;
+            ISession session = null;
+            try
+            {
+                connection = connectionFactory.CreateConnection();
+                connection.Start();
+                session = connection.CreateSession();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("Failed to connect/start ActiveMQ (STOMP): " + ex.Message);
+                Console.WriteLine("Ensure broker is running and STOMP TCP is enabled on tcp://localhost:61613");
+                return;
+            }
+
+            var producers = new Dictionary<string, IMessageProducer>();
+            foreach (var t in Topics)
+            {
+                IDestination dest = session.GetTopic(t);
+                var producer = session.CreateProducer(dest);
+                producer.DeliveryMode = MsgDeliveryMode.NonPersistent;
+                producers[t] = producer;
+            }
+
+            bool stop = false;
+            Console.CancelKeyPress += (s, e) => { e.Cancel = true; stop = true; Console.WriteLine("Stopping..."); };
+
+            while (!stop)
+            {
+                try
+                {
+                    string topic = Topics[Rng.Next(Topics.Length)];
+                    var evt = GenerateEvent(topic);
+                    string json = JsonSerializer.Serialize(evt);
+
+                    ITextMessage msg = session.CreateTextMessage(json);
+                    msg.Properties.SetString("severity", evt.severity);
+                    msg.Properties.SetString("type", evt.type);
+                    producers[topic].Send(msg);
+
+                    Console.WriteLine($"Sent {evt.type} ({evt.severity}) to {topic}");
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("Error sending message: " + ex.Message);
+                }
+
+                Thread.Sleep(3000);
+            }
+
+            foreach (var p in producers.Values) p.Close();
+            session?.Close();
+            connection?.Close();
+            Console.WriteLine("Producer terminated.");
+        }
+
+        static NotificationEvent GenerateEvent(string topic)
+        {
+            if (topic == "meteo.alerts")
+            {
+                var kinds = new[] { "RAIN_WARNING", "WIND_ALERT", "HEAT_WATCH" };
+                var k = kinds[Rng.Next(kinds.Length)];
+                return new NotificationEvent
+                {
+                    id = Guid.NewGuid().ToString(),
+                    topic = topic,
+                    type = k,
+                    severity = RandomSeverity(),
+                    timestampUtc = DateTime.UtcNow.ToString("o"),
+                    payload = new
+                    {
+                        probability = Math.Round(Rng.NextDouble(), 2),
+                        expected_mm_rain = Math.Round(Rng.NextDouble() * 12, 1),
+                        wind_kmh = Rng.Next(5, 70)
+                    }
+                };
+            }
+            return new NotificationEvent
+            {
+                id = Guid.NewGuid().ToString(),
+                topic = topic,
+                type = "AIR_QUALITY",
+                severity = RandomSeverity(),
+                timestampUtc = DateTime.UtcNow.ToString("o"),
+                payload = new
+                {
+                    aqi = Rng.Next(10, 180),
+                    pm25 = Math.Round(Rng.NextDouble() * 55, 1),
+                    pm10 = Math.Round(Rng.NextDouble() * 90, 1)
+                }
+            };
+        }
+
+        static string RandomSeverity()
+        {
+            int v = Rng.Next(100);
+            if (v < 60) return "green";
+            if (v < 85) return "orange";
+            return "red";
+        }
+    }
+
+    internal class NotificationEvent
+    {
+        public string id { get; set; }
+        public string topic { get; set; }
+        public string type { get; set; }
+        public string severity { get; set; }
+        public string timestampUtc { get; set; }
+        public object payload { get; set; }
+    }
+}
